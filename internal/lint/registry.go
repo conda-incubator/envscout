@@ -14,7 +14,9 @@ const (
 	dockerCacheReference     = "https://docs.docker.com/build/cache/optimize/"
 	distrolessReference      = "https://github.com/GoogleContainerTools/distroless"
 	metadataReference        = "https://github.com/GoogleContainerTools/distroless/blob/main/PACKAGE_METADATA.md"
-	defaultRevisionThreshold = 10
+	defaultRevisionThreshold = 1
+	historyRebuildFix        = "Recreate the environment in a fresh prefix instead of updating it in place. Use a reviewed environment spec or, to pin the exact packages, a committed lockfile. Install from a lockfile with `conda-lock install`, `conda create --file LOCKFILE` with the `conda-lockfiles` plugin, or `pixi install --locked` with `pixi.lock`."
+	projectLockFix           = "run `pixi lock`, `conda-lock lock`, or your package manager's lock command. To lock a tested conda environment, use `conda export --prefix PREFIX --format conda-lock-v1 --file conda-lock.yml` with `conda-lockfiles`."
 )
 
 // profileDefaults returns the complete per-profile default map. Profiles absent
@@ -44,41 +46,72 @@ var (
 // evaluation. Its IDs are the only rule identity list.
 var registry = []Rule{
 	{
-		ID: "ENV001", Version: "2", Name: "Many conda transactions", Category: "history",
-		Description: "Repeated environment changes make the original dependency choices harder to review and reproduce.",
+		ID: "ENV001", Version: "2", Name: "High conda transaction count", Category: "history",
+		Description: "Without a lockfile, recreating an environment from `environment.yml` or repeating manual `conda install` commands can select different package versions or builds.",
 		TargetKinds: []string{"dir", "oci-archive"}, Capabilities: []string{evidence.CapPrefixes, evidence.CapHistory}, Available: true,
-		Confidence: "high", Fix: "Export the prefix with `conda env export --prefix PATH --from-history`, review the requested dependencies, and create a fresh environment from that specification.",
-		References:                []string{"https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html"},
-		Exceptions:                []string{"The revision threshold uses conda's zero-based last transaction index; the displayed transaction count is revision + 1.", "History does not prove drift or cover pip installs or file edits. A from-history export is not a resolved lock."},
+		Confidence: "high", Fix: historyRebuildFix + " If you need a starting manifest, review the output of `conda env export --prefix PATH --from-history`.",
+		References: []string{
+			"https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html",
+			"https://conda.github.io/conda-lock/",
+			"https://github.com/conda/conda-lockfiles",
+			"https://pixi.sh/latest/workspace/lock_file/",
+		},
+		Exceptions: []string{
+			"Recognized conda base environments are skipped because routine installer updates add transactions. This requires a conda package record and valid Constructor `.installer.info` metadata in the same prefix; a directory named `base` is not enough.",
+			"The first conda transaction is revision 0. By default, this rule reports revision 1 or higher (two or more recorded transactions).",
+			"The count does not prove drift or show whether a lockfile was used. It does not cover pip installs or file edits.",
+			"A `--from-history` export lists requested conda dependencies, not a resolved lockfile.",
+		},
 		Defaults:                  profileDefaults([]string{"local", "container-development"}, nil, new(defaultRevisionThreshold)),
 		SupportsRevisionThreshold: true, Check: checkRevision,
 	},
 	{
-		ID: "ENV002", Version: "2", Name: "Project has no lockfile", Category: "reproducibility",
-		Description: "A resolved lock records dependency choices that a manifest alone leaves open.",
+		ID: "ENV002", Version: "2", Name: "No recognized project lockfile", Category: "reproducibility",
+		Description: "A lockfile records the resolved dependencies so a rebuild can reuse the same package versions.",
 		TargetKinds: []string{"dir"}, Capabilities: []string{evidence.CapProjectAssociation}, Available: true,
-		Confidence: "high", Fix: "In the associated project, run `pixi lock`, `conda-lock lock`, or the locking command for its package manager.",
-		References: []string{"https://pixi.sh/latest/workspace/lockfile/", "https://conda.github.io/conda-lock/"},
-		Exceptions: []string{"Only the explicitly associated project root is checked for recognized lockfiles.", "Presence does not establish installation synchronization; unsupported lock formats receive a presence check only."},
-		Defaults:   profileDefaults(localOnly, nil, nil), Check: checkProjectLock,
+		Confidence: "high", Fix: "In the associated project, " + projectLockFix,
+		References: []string{"https://pixi.sh/latest/workspace/lockfile/", "https://conda.github.io/conda-lock/", "https://github.com/conda/conda-lockfiles"},
+		Exceptions: []string{
+			"Only the root supplied with `--project` is checked. Recognized names are `pixi.lock`, `conda-lock.yml`, `conda-lock.yaml`, `uv.lock`, `poetry.lock`, and `Pipfile.lock`.",
+			"The default `conda-lockfiles` names are recognized. Custom filenames are not checked.",
+			"Only `pixi.lock` is parsed. This check does not tell you whether any lockfile was used to create the environment.",
+		},
+		Defaults: profileDefaults(localOnly, nil, nil), Check: checkProjectLock,
 	},
 	{
-		ID: "ENV003", Version: "1", Name: "Python packages installed outside conda", Category: "package-ownership",
-		Description: "Packages outside conda's file ownership are not managed by conda's dependency solver.",
+		ID: "ENV003", Version: "1", Name: "Python packages with no recorded conda owner", Category: "package-ownership",
+		Description: "Conda may not account for these packages when resolving dependencies.",
 		TargetKinds: []string{"dir"}, Capabilities: []string{evidence.CapPrefixes, evidence.CapCondaRecords, evidence.CapPythonDistributions}, Available: true,
-		Confidence: "medium", Fix: "Record intentional pip dependencies in the project specification; install conda dependencies first and pip dependencies last when recreating the environment.",
-		References: []string{"https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html#using-pip-in-an-environment"},
-		Exceptions: []string{"Unowned distribution metadata does not identify the installer; manual and editable installs are possible.", "Incomplete conda ownership metadata cannot establish that a distribution is unowned."},
-		Defaults:   profileDefaults(localOnly, nil, nil), Check: checkPipInstalled,
+		Confidence: "medium",
+		Fix: "Replace pip dependencies in the project spec with compatible packages from your conda channels where available. " +
+			"If you use Anaconda's `main` (including via `defaults`), check `main-x` if you have access. " +
+			"If your policy allows public PyPI, consider `conda-pypi` for supported pure-Python wheels (conda 26.9+ with the Rattler solver). " +
+			"Rebuild the environment with conda dependencies first, then install any remaining declared pip dependencies.",
+		References: []string{
+			"https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html#using-pip-in-an-environment",
+			"https://www.anaconda.com/docs/getting-started/main-x",
+			"https://github.com/conda/conda-pypi",
+		},
+		Exceptions: []string{
+			"Missing ownership does not identify the installer. The package may have been installed manually or in editable mode.",
+			"Incomplete conda records cannot establish that metadata has no owner.",
+			"Conda and PyPI package names can differ. This check does not look up replacements.",
+		},
+		Defaults: profileDefaults(localOnly, nil, nil), Check: checkPipInstalled,
 	},
 	{
-		ID: "ENV004", Version: "1", Name: "Python package conflicts with conda metadata", Category: "package-ownership",
-		Description: "Different versions of one distribution can leave conda's recorded state inconsistent with Python package metadata.",
+		ID: "ENV004", Version: "1", Name: "Conflicting Python package versions in metadata", Category: "package-ownership",
+		Description: "Conda may resolve dependencies against a version that doesn't match the Python metadata on disk.",
 		TargetKinds: []string{"dir"}, Capabilities: []string{evidence.CapPrefixes, evidence.CapCondaRecords, evidence.CapPythonDistributions}, Available: true,
-		Confidence: "medium", Fix: "Recreate the environment with one owner for the conflicting package; avoid installing a different pip version over a conda-managed distribution.",
+		Confidence: "medium",
+		Fix: "Choose one source for the package in your environment spec and rebuild in a fresh prefix. " +
+			"If conda supplies a compatible version, remove any duplicate pip requirement. If you need the pip version, check that conda doesn't also install a copy.",
 		References: []string{"https://docs.conda.io/projects/conda/en/stable/user-guide/tasks/manage-environments.html#using-pip-in-an-environment"},
-		Exceptions: []string{"A metadata version conflict does not prove Python import precedence or identify the installer; Python versions use PEP 440 equivalence.", "Conda package names and PyPI distribution names are not universally interchangeable; bundles can use different package and distribution version conventions."},
-		Defaults:   profileDefaults(localOnly, nil, nil), Check: checkPipShadows,
+		Exceptions: []string{
+			"The metadata does not show which installer wrote it or which version Python imports.",
+			"Versions are compared using PEP 440. Matching names alone do not establish ownership, and conda bundles can have a different version from the Python distributions they contain.",
+		},
+		Defaults: profileDefaults(localOnly, nil, nil), Check: checkPipShadows,
 	},
 	{
 		ID: "ENV005", Version: "1", Name: "Extra packages in the tooling environment", Category: "environment-layout",
@@ -145,13 +178,26 @@ var registry = []Rule{
 		Defaults:          profileDefaults(localOnly, allWarning, nil),
 	},
 	{
-		ID: "ENV012", Version: "1", Name: "Requested packages have no version constraint", Category: "reproducibility",
-		Description: "An unconstrained request can select a different version when the environment is recreated.",
+		ID: "ENV012", Version: "1", Name: "Recorded conda requests lack version constraints", Category: "reproducibility",
+		Description: "A fresh solve can select a different version for an unconstrained dependency. In `environment.yml`, `numpy` is unconstrained; `numpy>=2,<3` is constrained.",
 		TargetKinds: []string{"dir"}, Capabilities: []string{evidence.CapPrefixes, evidence.CapCondaRecords}, Available: true,
-		Confidence: "high", Fix: "Add suitable version constraints to the project specification and resolve a lock with `pixi lock` or `conda-lock lock`.",
-		References: []string{"https://docs.conda.io/projects/conda/en/stable/user-guide/concepts/pkg-specs.html"},
-		Exceptions: []string{"Missing requested-spec metadata is not an unconstrained request.", "A version range is a constraint even when it is not an exact version/build pin; this check does not prove installed drift.", "If a record has several requested specs, any unconstrained request is reported; this check does not test whether the installed version satisfies them."},
-		Defaults:   profileDefaults(localOnly, nil, nil), Check: checkRequestedSpecs,
+		Confidence: "high",
+		Fix: "Add compatible version constraints to direct dependencies in `environment.yml` or the Pixi manifest. " +
+			"Generate a lockfile with `conda-lock lock -f environment.yml` or `pixi lock` and commit it alongside the manifest. " +
+			"Create fresh environments with `conda-lock install --name ENV conda-lock.yml`, `conda create --name ENV --file conda-lock.yml` (using `conda-lockfiles` for Conda-only locks), or `pixi install --locked`. " +
+			"For scheduled updates, adjust constraints as needed, refresh with `conda-lock lock -f environment.yml --update PACKAGE` or `pixi update PACKAGE`, and review the lockfile diff and test a fresh locked install before merging.",
+		References: []string{
+			"https://docs.conda.io/projects/conda/en/stable/user-guide/concepts/pkg-specs.html",
+			"https://conda.github.io/conda-lock/basic_usage/",
+			"https://github.com/conda/conda-lockfiles",
+			"https://pixi.prefix.dev/latest/reference/cli/pixi/update/",
+		},
+		Exceptions: []string{
+			"Only `requested_spec` and `requested_specs` in installed `conda-meta` package records are checked. This does not inspect `environment.yml`, history, or lockfiles, or determine how the environment was installed.",
+			"Installing from a lockfile skips the solve. The installer may omit request metadata or record an exact spec from a locked artifact. Neither absence nor an exact spec establishes the original constraint or proves a lockfile was used.",
+			"An absent version or bare `*` is unconstrained; ranges and patterns such as `2.*` count as constraints. One unconstrained request is enough to flag a record. This does not check whether installed versions satisfy the requests.",
+		},
+		Defaults: profileDefaults(localOnly, nil, nil), Check: checkRequestedSpecs,
 	},
 	{
 		ID: "ENV013", Version: "2", Name: "CA packages below eMudhra remediation minimum", Category: "security-maintenance",

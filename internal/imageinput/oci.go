@@ -23,10 +23,12 @@ type Limits struct {
 	ArchiveBytes int64
 }
 
+// DefaultLimits permits OCI archives up to 1 GiB.
 func DefaultLimits() Limits {
 	return Limits{ArchiveBytes: 1 << 30}
 }
 
+// Identity identifies the selected image by its input, platform and content digests.
 type Identity struct {
 	Source         string `json:"source"`
 	Input          string `json:"input"`

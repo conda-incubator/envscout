@@ -20,6 +20,7 @@ type Progress struct {
 
 type progressKey struct{}
 
+// WithProgress attaches progress to ctx, leaving ctx unchanged when progress is nil.
 func WithProgress(ctx context.Context, progress *Progress) context.Context {
 	if progress == nil {
 		return ctx

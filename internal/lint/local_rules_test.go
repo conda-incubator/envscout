@@ -107,14 +107,36 @@ func TestPythonConflictDoesNotBorrowParentOwnership(t *testing.T) {
 func TestRequestedSpecsReportAnyUnconstrainedRequest(t *testing.T) {
 	record := localRecord("numpy", "2")
 	record.Record.RequestedSpecs = []string{"numpy", "numpy >=1"}
-	outcome, findings := runLocalCheck(localTarget(record), "ENV012", checkRequestedSpecs)
+	target := localTarget(record)
+	target.Project = &evidence.Project{Path: "/project", Associated: true, LockPath: "/project/conda-lock.yml"}
+	outcome, findings := runLocalCheck(target, "ENV012", checkRequestedSpecs)
 	if outcome.Status != FindingStatus || len(findings) != 1 || findings[0].Evidence.Count != 1 {
-		t.Fatalf("a constrained request does not erase a separately unconstrained one: %+v %+v", outcome, findings)
+		t.Fatalf("neither a constrained request nor a project lockfile erases the unconstrained record: %+v %+v", outcome, findings)
+	}
+	for _, want := range []string{"conda-meta", "fresh solve", "cannot tell whether a lockfile was used"} {
+		if !strings.Contains(findings[0].Message, want) {
+			t.Errorf("finding does not explain %q: %s", want, findings[0].Message)
+		}
 	}
 	record.Record.RequestedSpecs = []string{"numpy >=1", "numpy <2"}
 	outcome, findings = runLocalCheck(localTarget(record), "ENV012", checkRequestedSpecs)
 	if outcome.Status != Pass || len(findings) != 0 {
 		t.Fatalf("requested-spec satisfaction is not part of the constraint-presence rule: %+v %+v", outcome, findings)
+	}
+}
+
+func TestRequestedSpecsDoNotEstablishInstallProvenance(t *testing.T) {
+	record := localRecord("numpy", "2.2.0")
+	for _, spec := range []string{"numpy==2.2.0 build_0", ""} {
+		record.Record.RequestedSpec = spec
+		outcome, findings := runLocalCheck(localTarget(record), "ENV012", checkRequestedSpecs)
+		want := Pass
+		if spec == "" {
+			want = NotApplicable
+		}
+		if outcome.Status != want || len(findings) != 0 || !strings.Contains(outcome.Reason, "cannot tell whether a lockfile was used") {
+			t.Errorf("spec %q must not establish the source of the install: %+v %+v", spec, outcome, findings)
+		}
 	}
 }
 
@@ -412,9 +434,9 @@ func TestPipOwnershipAndShadowMapping(t *testing.T) {
 		count   int
 		text    string
 	}{
-		{"renamed owner maps distribution", []inventory.CondaRecord{localRecord("vendor-bundle", "90")}, []evidence.PythonDistribution{localDistribution("Some.Project", "1", "vendor-bundle"), localDistribution("some_project", "2", "")}, FindingStatus, 1, "distribution metadata"},
+		{"renamed owner maps distribution", []inventory.CondaRecord{localRecord("vendor-bundle", "90")}, []evidence.PythonDistribution{localDistribution("Some.Project", "1", "vendor-bundle"), localDistribution("some_project", "2", "")}, FindingStatus, 1, "Python metadata for some_project reports conflicting versions: 2 has no recorded conda owner; 1 is conda-owned."},
 		{"owner version need not equal distribution", []inventory.CondaRecord{localRecord("vendor-bundle", "90")}, []evidence.PythonDistribution{localDistribution("Some.Project", "1", "vendor-bundle")}, Pass, 0, ""},
-		{"own metadata mismatch", []inventory.CondaRecord{localRecord("numpy", "2")}, []evidence.PythonDistribution{localDistribution("numpy", "3", "numpy")}, FindingStatus, 1, "owning conda"},
+		{"own metadata mismatch", []inventory.CondaRecord{localRecord("numpy", "2")}, []evidence.PythonDistribution{localDistribution("numpy", "3", "numpy")}, FindingStatus, 1, "Python metadata reports numpy 3, but its owning conda package is recorded as numpy 2."},
 		{"name-only differing fallback", []inventory.CondaRecord{localRecord("some-project", "1")}, []evidence.PythonDistribution{localDistribution("Some_Project", "2", "")}, Unknown, 0, ""},
 		{"name-only equal fallback", []inventory.CondaRecord{localRecord("some-project", "1")}, []evidence.PythonDistribution{localDistribution("Some_Project", "1.0", "")}, Unknown, 0, ""},
 		{"unrelated conda package is not mapping", []inventory.CondaRecord{localRecord("libxml2", "2")}, []evidence.PythonDistribution{localDistribution("lxml", "3", "")}, Pass, 0, ""},
@@ -436,7 +458,7 @@ func TestPipOwnershipAndShadowMapping(t *testing.T) {
 	x := localTarget(localRecord("numpy", "2"))
 	x.Python = []evidence.PythonDistribution{localDistribution("click", "8", "")}
 	_, findings := runLocalCheck(x, "ENV003", checkPipInstalled)
-	if len(findings) != 1 || !strings.Contains(findings[0].Message, "outside conda") || strings.Contains(findings[0].Message, "pip-installed") {
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, "no recorded conda owner") || strings.Contains(findings[0].Message, "pip-installed") {
 		t.Fatalf("unowned metadata must not identify its installer: %+v", findings)
 	}
 }

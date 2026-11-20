@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
 
+// Entry describes a tar entry in one fixture layer; zero Type and Mode use regular-file defaults.
 type Entry struct {
 	Name, Data string
 	Type       byte
@@ -24,16 +25,19 @@ type Entry struct {
 	Mode       int64
 }
 
+// Archive writes a linux/amd64 OCI fixture in a test-owned temporary directory.
 func Archive(t *testing.T, layers ...[]Entry) string {
 	t.Helper()
 	return ArchivePlatform(t, "linux", "amd64", layers...)
 }
 
+// ArchivePlatform writes an OCI fixture for the supplied platform without a variant.
 func ArchivePlatform(t *testing.T, osName, architecture string, layers ...[]Entry) string {
 	t.Helper()
 	return ArchiveVariant(t, osName, architecture, "", layers...)
 }
 
+// ArchiveVariant writes an OCI fixture for the supplied platform and variant.
 func ArchiveVariant(t *testing.T, osName, architecture, variant string, layers ...[]Entry) string {
 	t.Helper()
 	files := map[string][]byte{"oci-layout": []byte(`{"imageLayoutVersion":"1.0.0"}`)}

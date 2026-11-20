@@ -1,18 +1,18 @@
 Lint | profile local | ruleset 6
 Target: file:///golden/env (1 prefixes)
 ENV003 info file:///golden/env
-  Found: 1 Python distribution metadata entries at `/golden/env/lib/python3.14/site-packages/click-8.dist-info/METADATA` have no conda owner, evidence of installation outside conda. Packages outside conda's file ownership are not managed by conda's dependency solver.
+  Found: Python package metadata with no recorded conda owner (1): `/golden/env/lib/python3.14/site-packages/click-8.dist-info/METADATA`. Conda may not account for these packages when resolving dependencies.
   Evidence: /golden/env/lib/python3.14/site-packages/click-8.dist-info/METADATA
-  Next: Record intentional pip dependencies in the project specification; install conda dependencies first and pip dependencies last when recreating the environment.
+  Next: Replace pip dependencies in the project spec with compatible packages from your conda channels where available. If you use Anaconda's `main` (including via `defaults`), check `main-x` if you have access. If your policy allows public PyPI, consider `conda-pypi` for supported pure-Python wheels (conda 26.9+ with the Rattler solver). Rebuild the environment with conda dependencies first, then install any remaining declared pip dependencies.
 Summary: completed; 1 targets; 1 findings; 0 unknown
 
 Lint | profile local | ruleset 6
 Target: file:///golden/env (1 prefixes)
 ENV004 info file:///golden/env
-  Found: Python distribution numpy version 3 differs from its owning conda package numpy version 2. Metadata at `/golden/env/conda-meta/numpy.json`, `/golden/env/lib/python3.14/site-packages/numpy-3.dist-info/METADATA`. Different versions of one distribution can leave conda's recorded state inconsistent with Python package metadata.
+  Found: Python metadata reports numpy 3, but its owning conda package is recorded as numpy 2. Metadata at `/golden/env/conda-meta/numpy.json`, `/golden/env/lib/python3.14/site-packages/numpy-3.dist-info/METADATA`. Conda may resolve dependencies against a version that doesn't match the Python metadata on disk.
   Evidence: /golden/env/conda-meta/numpy.json
   Evidence: /golden/env/lib/python3.14/site-packages/numpy-3.dist-info/METADATA
-  Next: Recreate the environment with one owner for the conflicting package; avoid installing a different pip version over a conda-managed distribution.
+  Next: Choose one source for the package in your environment spec and rebuild in a fresh prefix. If conda supplies a compatible version, remove any duplicate pip requirement. If you need the pip version, check that conda doesn't also install a copy.
 Summary: completed; 1 targets; 1 findings; 0 unknown
 
 Lint | profile local | ruleset 6
@@ -74,9 +74,9 @@ Summary: completed; 1 targets; 1 findings; 0 unknown
 Lint | profile local | ruleset 6
 Target: file:///golden/env (1 prefixes)
 ENV012 info file:///golden/env
-  Found: The prefix `/golden/env` has 1 requested package specs with no version constraint, recorded at `/golden/env`, `/golden/env/conda-meta/numpy.json`. An unconstrained request can select a different version when the environment is recreated.
+  Found: Installed `conda-meta` records for `/golden/env` include requests with no version constraint (affected records: 1). A fresh solve can select a different version for an unconstrained dependency. In `environment.yml`, `numpy` is unconstrained; `numpy>=2,<3` is constrained. This check does not read `environment.yml` and cannot tell whether a lockfile was used.
   Evidence: /golden/env
   Evidence: /golden/env/conda-meta/numpy.json
-  Next: Add suitable version constraints to the project specification and resolve a lock with `pixi lock` or `conda-lock lock`.
+  Next: Add compatible version constraints to direct dependencies in `environment.yml` or the Pixi manifest. Generate a lockfile with `conda-lock lock -f environment.yml` or `pixi lock` and commit it alongside the manifest. Create fresh environments with `conda-lock install --name ENV conda-lock.yml`, `conda create --name ENV --file conda-lock.yml` (using `conda-lockfiles` for Conda-only locks), or `pixi install --locked`. For scheduled updates, adjust constraints as needed, refresh with `conda-lock lock -f environment.yml --update PACKAGE` or `pixi update PACKAGE`, and review the lockfile diff and test a fresh locked install before merging.
 Summary: completed; 1 targets; 1 findings; 0 unknown
 

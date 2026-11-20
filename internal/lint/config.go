@@ -19,7 +19,7 @@ const (
 	maxRevisionThreshold  = 1_000_000
 )
 
-// Policy contains explicit configuration overrides, before profile and CLI merging.
+// Policy contains configuration overrides or effective settings returned by BuildPolicy.
 type Policy struct {
 	Version      int                    `json:"version"`
 	Profile      string                 `json:"profile,omitempty"`
@@ -32,12 +32,15 @@ type Policy struct {
 	Project       string `json:"-"`
 }
 
+// RuleOptions holds per-rule configuration overrides or effective settings.
 type RuleOptions struct {
 	Enabled           *bool    `json:"enabled,omitempty"`
 	Severity          Severity `json:"severity,omitempty"`
 	RevisionThreshold *int     `json:"revision_threshold,omitempty"`
 }
 
+// Suppression matches a rule and all supplied selectors; Expires is inclusive
+// through the stated UTC date.
 type Suppression struct {
 	Rule        string `json:"rule"`
 	Target      string `json:"target,omitempty"`

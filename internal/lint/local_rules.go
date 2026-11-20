@@ -119,7 +119,7 @@ func checkPipInstalled(target evidence.Target, opts RuleOptions, rule Rule) (Out
 	}
 	f := newFinding(target, rule, opts.Severity, paths, nil)
 	f.Evidence.Count = len(paths)
-	f.Message = fmt.Sprintf("%d Python distribution metadata entries at %s have no conda owner, evidence of installation outside conda. %s", len(paths), quotedPaths(f.Evidence.Paths), rule.Description)
+	f.Message = fmt.Sprintf("Python package metadata with no recorded conda owner (%d): %s. %s", len(paths), quotedPaths(f.Evidence.Paths), rule.Description)
 	return outcome, []Finding{f}
 }
 
@@ -207,7 +207,7 @@ func checkPipShadows(target evidence.Target, opts RuleOptions, rule Rule) (Outco
 			if !valid {
 				outcome.Status, outcome.Reason = Unknown, "owned metadata and conda versions could not be compared as PEP 440 versions"
 			} else if differs {
-				findings = append(findings, shadowFinding(target, opts, rule, []string{record.Path, distribution.Path}, fmt.Sprintf("Python distribution %s version %s differs from its owning conda package %s version %s.", distribution.Name, distribution.Version, owner, record.Record.Version)))
+				findings = append(findings, shadowFinding(target, opts, rule, []string{record.Path, distribution.Path}, fmt.Sprintf("Python metadata reports %s %s, but its owning conda package is recorded as %s %s.", distribution.Name, distribution.Version, owner, record.Record.Version)))
 			}
 		}
 		// An orphan is established only after every conda ownership record was read.
@@ -228,7 +228,7 @@ func checkPipShadows(target evidence.Target, opts RuleOptions, rule Rule) (Outco
 					if !valid {
 						outcome.Status, outcome.Reason = Unknown, "Python versions could not be compared"
 					} else if differs {
-						findings = append(findings, shadowFinding(target, opts, rule, []string{orphan.Path, other.Path}, fmt.Sprintf("Unowned Python distribution metadata for %s version %s coexists with conda-owned distribution metadata version %s.", orphan.Name, orphan.Version, other.Version)))
+						findings = append(findings, shadowFinding(target, opts, rule, []string{orphan.Path, other.Path}, fmt.Sprintf("Python metadata for %s reports conflicting versions: %s has no recorded conda owner; %s is conda-owned.", orphan.Name, orphan.Version, other.Version)))
 					}
 				}
 				continue
@@ -519,6 +519,7 @@ func checkInstalledLock(target evidence.Target, opts RuleOptions, rule Rule) (Ou
 }
 
 func checkRequestedSpecs(target evidence.Target, opts RuleOptions, rule Rule) (Outcome, []Finding) {
+	const scope = "This check does not read `environment.yml` and cannot tell whether a lockfile was used."
 	outcome := localRecordOutcome(target)
 	if outcome.Status == NotApplicable {
 		return outcome, nil
@@ -538,7 +539,7 @@ func checkRequestedSpecs(target evidence.Target, opts RuleOptions, rule Rule) (O
 				requested++
 				parsed, err := gorattler.ParseMatchSpec(spec)
 				if err != nil || !valid || parsed.Name != name {
-					outcome.Status, outcome.Reason = Unknown, "requested specs contain an invalid or mismatched package name"
+					outcome.Status, outcome.Reason = Unknown, "a recorded request could not be parsed as a MatchSpec for its installed package"
 					continue
 				}
 				// Pinned also requires an exact build: a range is constrained even
@@ -554,11 +555,15 @@ func checkRequestedSpecs(target evidence.Target, opts RuleOptions, rule Rule) (O
 		}
 		f := newFinding(target, rule, opts.Severity, append([]string{prefix.Path}, paths...), nil)
 		f.Evidence.Count = len(paths)
-		f.Message = fmt.Sprintf("The prefix `%s` has %d requested package specs with no version constraint, recorded at %s. %s", prefix.Path, len(paths), quotedPaths(f.Evidence.Paths), rule.Description)
+		f.Message = fmt.Sprintf("Installed `conda-meta` records for `%s` include requests with no version constraint (affected records: %d). %s %s", prefix.Path, len(paths), rule.Description, scope)
 		findings = append(findings, f)
 	}
-	if requested == 0 && outcome.Status == Pass {
-		outcome.Status, outcome.Reason = NotApplicable, "no requested specs were recorded; absent metadata does not establish an unpinned request"
+	if outcome.Status == Pass && len(findings) == 0 {
+		if requested == 0 {
+			outcome.Status, outcome.Reason = NotApplicable, "No requested specs were recorded in conda-meta. "+scope
+		} else {
+			outcome.Reason = "All recorded requests in conda-meta have version constraints. " + scope
+		}
 	}
 	return outcome, findings
 }
