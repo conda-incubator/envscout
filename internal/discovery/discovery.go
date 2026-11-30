@@ -23,8 +23,8 @@ type Environment struct {
 	Path     string    `json:"path"`
 	Kind     string    `json:"kind"`
 	Revision *int      `json:"revision"`
-	Created  time.Time `json:"created",omitempty`
-	Modified time.Time `json:"modified",omitempty`
+	Created  time.Time `json:"created,omitempty"`
+	Modified time.Time `json:"modified,omitempty"`
 }
 
 // Issue describes evidence we could not inspect; results may therefore be incomplete.
