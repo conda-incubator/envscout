@@ -7,7 +7,7 @@ ENV010 warning file:///golden/env
   Note: numpy: locked 1, installed 2
   Next: In a POSIX shell, run `pixi install --manifest-path '/golden/project/pixi.toml' --environment 'science'`, then repeat this check.
 ENV002 info file:///golden/env
-  Found: The associated project `/golden/unlocked` has no lockfile. A resolved lock records dependency choices that a manifest alone leaves open.
+  Found: No recognized lockfile found in project root `/golden/unlocked`. A lockfile records the resolved dependencies so a rebuild can reuse the same package versions.
   Evidence: /golden/unlocked
-  Next: In the associated project, run `pixi lock`, `conda-lock lock`, or the locking command for its package manager.
+  Next: In the associated project, run `pixi lock`, `conda-lock lock`, or your package manager's lock command. To lock a tested conda environment, use `conda export --prefix PREFIX --format conda-lock-v1 --file conda-lock.yml` with `conda-lockfiles`.
 Summary: completed; 1 targets; 2 findings; 0 unknown

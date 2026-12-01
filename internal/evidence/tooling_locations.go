@@ -2,12 +2,40 @@ package evidence
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/anchore/stereoscope/pkg/file"
+	"github.com/conda-incubator/envscout/internal/inventory"
 )
+
+const (
+	installerMarker      = ".installer.info"
+	installerMarkerLimit = 4 << 10
+)
+
+func hasCondaRecord(records []inventory.CondaRecord) bool {
+	return slices.ContainsFunc(records, func(record inventory.CondaRecord) bool { return record.Record.Name == "conda" })
+}
+
+// Constructor writes this marker at the installation root, not in its extra environments.
+func validInstallerMarker(data []byte) bool {
+	var marker struct {
+		Name, Version, Platform, Type string
+	}
+	if json.Unmarshal(data, &marker) != nil {
+		return false
+	}
+	switch marker.Type {
+	case "sh", "pkg", "exe", "msi", "docker":
+		return strings.TrimSpace(marker.Name) != "" && strings.TrimSpace(marker.Version) != "" && strings.TrimSpace(marker.Platform) != ""
+	default:
+		return false
+	}
+}
 
 var commandDirectories = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 var osPackageCommands = []string{"apt", "apt-get", "dnf", "dnf5", "yum", "rpm", "dpkg", "apk", "zypper", "pacman"}

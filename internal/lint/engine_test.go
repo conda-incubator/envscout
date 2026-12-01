@@ -312,8 +312,8 @@ func TestRevisionBoundariesAndUnknown(t *testing.T) {
 		revision *int
 		status   Status
 	}{
-		{"zero", engineInt(0), Pass}, {"below", engineInt(9), Pass},
-		{"boundary", engineInt(10), FindingStatus}, {"above", engineInt(12), FindingStatus},
+		{"initial transaction", engineInt(0), Pass},
+		{"boundary", engineInt(1), FindingStatus}, {"above", engineInt(12), FindingStatus},
 		{"missing", nil, Unknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

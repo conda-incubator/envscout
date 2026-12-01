@@ -123,7 +123,7 @@ func checkGolden(t *testing.T, name, got string) {
 	}
 }
 
-// localHistoryProjectMissingLock: a local prefix with a history revision above
+// localHistoryProjectMissingLock: a local prefix with a history revision at
 // the ENV001 threshold and an explicitly associated project with no supported
 // lock (LockPath empty), so ENV002 emits a positive finding. The project path is
 // asserted only in the snapshot, not via Options.Project, to keep the golden
@@ -133,7 +133,7 @@ func localHistoryProjectMissingLock() evidence.Snapshot {
 	prefix := "/golden/local/env"
 	target := evidence.Target{
 		ID: "file:///golden/local/env", Kind: "dir", Input: prefix,
-		Prefixes: []evidence.Prefix{goldenPrefix("golden/local/env", intPtr(12))},
+		Prefixes: []evidence.Prefix{goldenPrefix("golden/local/env", intPtr(1))},
 		Project:  &evidence.Project{Path: "/golden/local/project", Associated: true},
 		Coverage: completeCoverage("prefixes", "history", "project-association"),
 	}
@@ -310,7 +310,7 @@ func TestLintGoldenInstanceActions(t *testing.T) {
 					Notes: []string{"numpy: locked 1, installed 2"}},
 			},
 			{RuleID: projectRule.ID, Target: "file:///golden/env", Severity: policy.Info,
-				Message:  "The associated project `/golden/unlocked` has no lockfile. " + projectRule.Description,
+				Message:  "No recognized lockfile found in project root `/golden/unlocked`. " + projectRule.Description,
 				Evidence: policy.FindingEvidence{Paths: []string{"/golden/unlocked"}},
 			},
 		},
