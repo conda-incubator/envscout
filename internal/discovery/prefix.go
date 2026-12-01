@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // pyvenvMarker is the identity file a virtualenv writes at its root. Its contents are not
@@ -54,14 +55,34 @@ func inspectVenv(scope *os.Root, prefix string) (Environment, bool, []Issue) {
 	if !info.Mode().IsRegular() {
 		return Environment{}, false, append(issues, Issue{Path: markerPath, Error: "pyvenv.cfg is not a regular file; links are not followed"})
 	}
-	env := Environment{Name: filepath.Base(prefix), Path: prefix, Kind: KindVenv, Modified: info.ModTime()}
-	created, err := getFileCreatedTS(info)
+	env := Environment{Name: filepath.Base(prefix), Path: prefix, Kind: KindVenv, Modified: venvModified(scope, info)}
+	created, err := getFileCreatedTS(scope, pyvenvMarker, info)
 	if err != nil {
 		issues = append(issues, issueFromError(markerPath, err))
 	} else {
 		env.Created = created
 	}
 	return env, true, issues
+}
+
+// venvSitePackages matches a venv's site-packages directories on POSIX and Windows.
+var venvSitePackages = []string{"lib/python*/site-packages", "lib64/python*/site-packages", "Lib/site-packages"}
+
+// venvModified returns the latest modification time of pyvenv.cfg and the venv's
+// site-packages directories. pyvenv.cfg is only written when the venv is created, but a
+// directory's time changes whenever an entry is added or removed, so installing,
+// upgrading or removing a package updates it. Unreadable locations are skipped.
+func venvModified(scope *os.Root, marker os.FileInfo) time.Time {
+	modified := marker.ModTime()
+	for _, pattern := range venvSitePackages {
+		sites, _ := fs.Glob(scope.FS(), pattern)
+		for _, site := range sites {
+			if info, err := fs.Stat(scope.FS(), site); err == nil && info.ModTime().After(modified) {
+				modified = info.ModTime()
+			}
+		}
+	}
+	return modified
 }
 
 // inspectCondaPrefix confirms a prefix from its conda-meta directory. A prefix is a
@@ -94,7 +115,7 @@ func inspectCondaPrefix(ctx context.Context, scope *os.Root, prefix string, read
 		return Environment{}, false, issues
 	}
 	env := Environment{Name: filepath.Base(prefix), Path: prefix, Kind: KindConda, Modified: meta.ModTime()}
-	created, err := getFileCreatedTS(meta)
+	created, err := getFileCreatedTS(scope, "conda-meta", meta)
 	if err != nil {
 		issues = append(issues, issueFromError(metaPath, err))
 	} else {
