@@ -96,6 +96,27 @@ metadata. `ENV011` is a design entry and is not evaluated.
 `make test` checks this table against the registry. `make lint` also checks exported
 declaration comments, alongside the standard linters.
 
+## Releases
+
+A maintainer pushes a new `vMAJOR.MINOR.PATCH` tag for a commit on `main`.
+[Prepare release](.github/workflows/release.yml) uses the same
+[build action](.github/actions/build/action.yml) as CI. Each platform job
+builds its binary, generates an SPDX JSON SBOM, and signs the build provenance
+and SBOM with Sigstore in that job. The workflow collects all five sets of
+assets in a GitHub draft with generated notes. The SBOM does not enumerate
+the Rust crates statically linked through `go-rattler`.
+
+Publish only after the workflow succeeds. Check that immutable releases are
+still enabled and that the tag resolves to the commit shown in the draft.
+Confirm each platform has a binary, an SPDX SBOM, and two Sigstore bundles.
+Edit the generated notes, then publish with **Set as the latest release**
+selected. GitHub locks the tag and assets on publication.
+Release tags should be created only by trusted maintainers and never moved.
+
+If preparation fails, do not publish a partial draft. Review and remove any
+incomplete draft before rerunning **all jobs**; release assets are never taken
+from a previous run attempt, and the workflow won't replace an existing draft.
+
 ## Built with
 
 * [fastwalk](https://github.com/charlievieth/fastwalk) for fast directory traversal

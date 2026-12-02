@@ -1,0 +1,165 @@
+name: Prepare release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and attest (${{ matrix.goos }}/${{ matrix.goarch }})
+    if: github.event.created && !github.event.deleted
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+    runs-on: ${{ matrix.os }}
+    outputs:
+      # Each matrix job reports the same total.
+      platform-count: ${{ strategy.job-total }}
+    env:
+      PLATFORM: ${{ matrix.goos }}-${{ matrix.goarch }}
+      ASSET: envscout-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build
+        id: build
+        with:
+          platform: ${{ env.PLATFORM }}
+      - name: Match the SBOM to the executable
+        shell: bash
+        env:
+          BINARY: ${{ steps.build.outputs.binary }}
+          SBOM: ${{ steps.build.outputs.sbom }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            digest=$(shasum -a 256 "$BINARY")
+          else
+            digest=$(sha256sum "$BINARY")
+          fi
+          jq -e --arg bin "$BINARY" --arg sha "${digest%% *}" '
+            .spdxVersion == "SPDX-2.3" and any(.files[]?;
+              .fileName == $bin and any(.checksums[]?;
+                .algorithm == "SHA256" and .checksumValue == $sha))
+          ' "$SBOM" > /dev/null
+          mkdir release
+          mv "$BINARY" "release/$ASSET"
+          mv "$SBOM" "release/$SBOM"
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/${{ env.ASSET }}
+      - name: Attest the SPDX SBOM
+        id: spdx
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/${{ env.ASSET }}
+          sbom-path: release/${{ steps.build.outputs.sbom }}
+      - name: Verify and stage signed assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.spdx.outputs.bundle-path }}
+          SBOM: ${{ steps.build.outputs.sbom }}
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            PROVENANCE_BUNDLE=$(cygpath -u "$PROVENANCE_BUNDLE")
+            SBOM_BUNDLE=$(cygpath -u "$SBOM_BUNDLE")
+          fi
+          cp "$PROVENANCE_BUNDLE" "release/$ASSET.provenance.sigstore.json"
+          cp "$SBOM_BUNDLE" "release/$ASSET.sbom.sigstore.json"
+          policy=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners)
+          gh attestation verify "release/$ASSET" "${policy[@]}" \
+            --bundle "release/$ASSET.provenance.sigstore.json"
+          gh attestation verify "release/$ASSET" "${policy[@]}" \
+            --bundle "release/$ASSET.sbom.sigstore.json" \
+            --predicate-type https://spdx.dev/Document/v2.3 --format json |
+            jq -e --slurpfile sbom "release/$SBOM" \
+              'any(.[]; .verificationResult.statement.predicate == $sbom[0])' > /dev/null
+      - name: Upload signed release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release-${{ github.run_attempt }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: release/*
+          if-no-files-found: error
+
+  draft-release:
+    name: Prepare draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signed-release-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: release
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM_COUNT: ${{ needs.build.outputs.platform-count }}
+        run: |
+          shopt -s nullglob
+          assets=(release/*)
+          if ! [[ "$PLATFORM_COUNT" =~ ^[1-9][0-9]*$ ]] || (( ${#assets[@]} != 4 * PLATFORM_COUNT )); then
+            echo '::error::Expected one executable, one SBOM and two Sigstore bundles per platform from this run attempt.'
+            exit 1
+          fi
+          # A release lookup by tag misses drafts.
+          releases="repos/$GITHUB_REPOSITORY/releases?per_page=100"
+          if ! gh api --paginate --slurp "$releases" | jq -e --arg tag "$GITHUB_REF_NAME" \
+            'all(.[][]; .tag_name != $tag)' > /dev/null; then
+            echo '::error::Cannot establish that this tag has no existing draft or published release. Nothing was overwritten.'
+            exit 1
+          fi
+          status=$(gh api --method GET "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" -f per_page=1 --jq '.status')
+          if [[ "$status" != ahead && "$status" != identical ]]; then
+            echo '::error::Release tags must point to a commit on main.'
+            exit 1
+          fi
+          if ! commit=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF" "$GITHUB_REF^{}" |
+            awk -v ref="$GITHUB_REF" '
+              $2 == ref { raw = $1 } $2 == ref "^{}" { peeled = $1 } END { print (peeled ? peeled : raw) }
+            ') || [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo '::error::Cannot confirm that the release tag still points to the commit that CI built.'
+            exit 1
+          fi
+
+          notes="Built from \`$GITHUB_SHA\` in [CI run $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) (attempt $GITHUB_RUN_ATTEMPT)."
+          url=$(gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --generate-notes --notes "$notes" --title "$GITHUB_REF_NAME" --target "$GITHUB_SHA")
+          printf 'Uploaded %s assets to [draft %s](%s). Review the assets and notes before publishing.\n' \
+            "${#assets[@]}" "$GITHUB_REF_NAME" "$url" >> "$GITHUB_STEP_SUMMARY"
