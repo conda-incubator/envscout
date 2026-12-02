@@ -1,0 +1,99 @@
+name: Build envscout
+description: Build and test the native CLI and generate its SPDX SBOM
+
+inputs:
+  platform:
+    description: OS and architecture used in the SBOM and cache names
+    required: true
+
+outputs:
+  binary:
+    description: Path to the built executable
+    value: ${{ steps.paths.outputs.binary }}
+  sbom:
+    description: Path to the executable's SPDX JSON SBOM
+    value: ${{ steps.paths.outputs.sbom }}
+
+runs:
+  using: composite
+  steps:
+    - id: paths
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        binary=envscout
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          binary=envscout.exe
+        fi
+        printf 'binary=%s\nsbom=envscout-%s-sbom.spdx.json\n' "$binary" "$PLATFORM" >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: true
+    - name: Locate pinned go-rattler Cargo workspace
+      id: rattler
+      shell: bash
+      run: |
+        go mod download github.com/conda-incubator/go-rattler
+        source_dir="$(go list -m -f '{{.Dir}}' github.com/conda-incubator/go-rattler)"
+        test -n "$source_dir"
+        echo "workspace=$source_dir/internal/native" >> "$GITHUB_OUTPUT"
+    - name: Select MinGW-w64 toolchain (Windows)
+      id: mingw
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        # cgo requires a GNU-compatible Rust archive, not an MSVC archive.
+        case "$RUNNER_ARCH" in
+          X64) set -- x86_64-pc-windows-gnu MINGW64 gcc mingw-w64-x86_64-gcc ;;
+          ARM64) set -- aarch64-pc-windows-gnullvm CLANGARM64 clang mingw-w64-clang-aarch64-clang ;;
+          *) echo "Unsupported Windows runner architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+        esac
+        printf 'target=%s\nmsystem=%s\ncc=%s\npackage=%s\n' "$@" >> "$GITHUB_OUTPUT"
+    - name: Set up MinGW-w64 toolchain (Windows)
+      if: runner.os == 'Windows'
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      with:
+        msystem: ${{ steps.mingw.outputs.msystem }}
+        update: ${{ runner.arch == 'ARM64' }}
+        install: >-
+          ${{ steps.mingw.outputs.package }}
+          make
+        # Preserve the Go and Rust toolchains set up by the other steps.
+        path-type: inherit
+    - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+      with:
+        toolchain: stable
+        target: ${{ steps.mingw.outputs.target }}
+        cache: true
+        cache-workspaces: ${{ steps.rattler.outputs.workspace }}
+        # Build artifacts live outside the read-only Go module source.
+        cache-targets: false
+        cache-directories: .go-rattler-native
+        cache-key: ${{ inputs.platform }}-${{ steps.mingw.outputs.target }}-${{ hashFiles('go.sum') }}
+    - name: Build and test with native go-rattler
+      if: runner.os != 'Windows'
+      shell: bash
+      run: make test vet lint-demo build
+    - name: Build and test with native go-rattler (Windows MinGW)
+      if: runner.os == 'Windows'
+      shell: msys2 {0}
+      env:
+        CARGO_BUILD_TARGET: ${{ steps.mingw.outputs.target }}
+        CC: ${{ steps.mingw.outputs.cc }}
+        CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
+        CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER: clang
+        # Keep the ARM64 binary independent of the MSYS2 libunwind DLL.
+        CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
+        CGO_LDFLAGS: ${{ runner.arch == 'ARM64' && '-static-libgcc' || '' }}
+      run: make test vet build
+    - name: Generate CLI SBOM
+      uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      with:
+        file: ${{ steps.paths.outputs.binary }}
+        format: spdx-json
+        syft-version: v1.57.1
+        output-file: ${{ steps.paths.outputs.sbom }}
+        upload-artifact: false
+        upload-release-assets: false
