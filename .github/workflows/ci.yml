@@ -6,6 +6,9 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -110,3 +113,11 @@ jobs:
           name: envscout-${{ matrix.goos }}-${{ matrix.goarch }}
           path: ${{ matrix.binary }}
           if-no-files-found: error
+      - name: Generate and upload CLI SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          file: ${{ matrix.binary }}
+          format: spdx-json
+          syft-version: v1.57.1
+          artifact-name: envscout-${{ matrix.goos }}-${{ matrix.goarch }}-sbom.spdx.json
+          upload-release-assets: false
