@@ -22,6 +22,11 @@ jobs:
             goarch: amd64
             binary: envscout
             rust-target: ""
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            binary: envscout
+            rust-target: ""
           - os: macos-latest
             goos: darwin
             goarch: arm64
@@ -34,6 +39,17 @@ jobs:
             # MinGW-w64 GNU target: cgo needs GNU-compatible objects, so the
             # MSVC native archive cannot be linked by Go.
             rust-target: x86_64-pc-windows-gnu
+            msystem: MINGW64
+            cc: gcc
+            cc-package: mingw-w64-x86_64-gcc
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+            binary: envscout.exe
+            rust-target: aarch64-pc-windows-gnullvm
+            msystem: CLANGARM64
+            cc: clang
+            cc-package: mingw-w64-clang-aarch64-clang
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -53,13 +69,12 @@ jobs:
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
-          update: false
+          msystem: ${{ matrix.msystem }}
+          update: ${{ matrix.goarch == 'arm64' }}
           install: >-
-            mingw-w64-x86_64-gcc
+            ${{ matrix.cc-package }}
             make
-          # Keep the MSYS2 MINGW64 bin directory on PATH so Go cgo and
-          # Rust both find gcc/ld for the x86_64-pc-windows-gnu target.
+          # Preserve the Go and Rust toolchains set up by the other steps.
           path-type: inherit
       - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
@@ -75,13 +90,17 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: make test vet lint-demo build
-      - name: Build and test with native go-rattler (Windows GNU)
+      - name: Build and test with native go-rattler (Windows MinGW)
         if: runner.os == 'Windows'
         shell: msys2 {0}
         env:
           CARGO_BUILD_TARGET: ${{ matrix.rust-target }}
-          CC: gcc
+          CC: ${{ matrix.cc }}
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
+          CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER: clang
+          # Keep the ARM64 binary independent of the MSYS2 libunwind DLL.
+          CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
+          CGO_LDFLAGS: ${{ matrix.goarch == 'arm64' && '-static-libgcc' || '' }}
         run: make test vet build
         # One make invocation runs the shared `native` prerequisite once
         # before test, vet, and build.
