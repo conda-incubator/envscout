@@ -143,7 +143,11 @@ func renderRules(out io.Writer, format string) error {
 			}
 		}
 		slices.Sort(enabled)
-		printer.Printf("  Enabled profiles: %s\n", strings.Join(enabled, ", "))
+		if len(enabled) == 0 {
+			printer.Println("  Enabled profiles: none (opt-in)")
+		} else {
+			printer.Printf("  Enabled profiles: %s\n", strings.Join(enabled, ", "))
+		}
 		printer.Println("  Docs:")
 		for _, reference := range rule.References {
 			printer.Printf("    %s\n", safeText(reference))

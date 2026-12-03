@@ -69,6 +69,10 @@ evidence for every target. Run `./envscout lint --list-rules` for profile defaul
 recommendations and known limitations; add `--format json` for machine-readable
 metadata. `ENV011` is a design entry and is not evaluated.
 
+Use `./envscout lint --rule ENV014 PATH` to check whether a conda environment
+records `openssl` below 3.5.0. This opt-in rule checks package versions, not
+the library an application loads or the TLS key exchange it negotiates.
+
 <!-- lint-rules:start -->
 | ID | Rule | Sources | Status |
 |---|---|---|---|
@@ -85,6 +89,7 @@ metadata. `ENV011` is a design entry and is not evaluated.
 | `ENV011` | pixi.lock is stale against its manifest | `dir` | Unavailable |
 | `ENV012` | Recorded conda requests lack version constraints | `dir` | Available |
 | `ENV013` | CA packages below eMudhra remediation minimum | `dir`, `oci-archive` | Available |
+| `ENV014` | Conda OpenSSL below 3.5.0 | `dir`, `oci-archive` | Available |
 | `IMG001` | Package archives shipped in image | `oci-archive` | Available |
 | `IMG002` | Extracted package cache shipped in image | `oci-archive` | Available |
 | `IMG003` | Installer shipped alongside application environment | `oci-archive` | Available |
