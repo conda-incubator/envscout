@@ -39,6 +39,48 @@ func sortedLocalPrefixes(target evidence.Target) []evidence.Prefix {
 	return prefixes
 }
 
+const openSSLHybridTLSMinimum = "3.5.0"
+
+func checkOpenSSLVersion(target evidence.Target, opts RuleOptions, rule Rule) (Outcome, []Finding) {
+	outcome := localRecordOutcome(target)
+	outcome.SubjectCount = 0
+	var findings []Finding
+	for _, prefix := range sortedLocalPrefixes(target) {
+		for _, record := range prefix.Records {
+			if record.Record.Name != "openssl" {
+				continue
+			}
+			outcome.SubjectCount++
+			version := record.Record.Version
+			comparison, err := gorattler.CompareVersions(version, openSSLHybridTLSMinimum)
+			if err != nil || record.Path == "" || prefix.Path == "" {
+				outcome.Status, outcome.Reason = Unknown, "an openssl record has no comparable version, prefix, or metadata path"
+				continue
+			}
+			if comparison >= 0 {
+				continue
+			}
+			if len(findings) == MaxFindings {
+				outcome.limited = true
+				outcome.Status, outcome.Reason = Unknown, "OpenSSL evaluation limit reached; remaining records were not checked"
+				return outcome, findings
+			}
+			finding := newFinding(target, rule, opts.Severity, []string{record.Path}, nil)
+			finding.Evidence.Count = 1
+			finding.Message = fmt.Sprintf("Conda metadata lists openssl %s in %s (%s), below the upstream baseline of %s for built-in ML-KEM hybrid TLS key exchange.", version, quotedPaths([]string{prefix.Path}), quotedPaths(finding.Evidence.Paths), openSSLHybridTLSMinimum)
+			findings = append(findings, finding)
+		}
+	}
+	if outcome.Status == Pass {
+		if outcome.SubjectCount == 0 {
+			outcome.Status, outcome.Reason = NotApplicable, "no conda openssl package found in the inspected prefixes"
+		} else if len(findings) == 0 {
+			outcome.Reason = "observed conda openssl versions meet the upstream version baseline; runtime TLS was not checked"
+		}
+	}
+	return outcome, findings
+}
+
 var pythonName = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$`)
 var pythonSeparators = regexp.MustCompile(`[-_.]+`)
 

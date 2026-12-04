@@ -1,4 +1,4 @@
-Lint | profile local | ruleset 6
+Lint | profile local | ruleset 7
 Target: file:///golden/local/env (1 prefixes)
 ENV001 info file:///golden/local/env
   Found: `/golden/local/env` has 2 recorded conda transactions (revision 1; review threshold 1). Without a lockfile, recreating an environment from `environment.yml` or repeating manual `conda install` commands can select different package versions or builds. History does not show whether a lockfile was used.

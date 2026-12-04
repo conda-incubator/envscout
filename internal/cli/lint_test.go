@@ -97,6 +97,55 @@ func TestLintHistorySkipsCondaInstallerBase(t *testing.T) {
 	}
 }
 
+func TestLintOpenSSLUsesInstalledCondaRecords(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const old = "3.0.22"
+	const metadata = "conda-meta/openssl.json"
+	data := canonicalPrefixRecord("openssl", old, "0")
+	prefix := lintFixture(t, 0)
+	hostRecord := filepath.Join(prefix, filepath.FromSlash(metadata))
+	if err := os.WriteFile(hostRecord, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	imageRecord := "opt/conda/" + metadata
+	layer := []testimage.Entry{{Name: imageRecord, Data: data}}
+	for _, tc := range []struct {
+		name, findingPath string
+		args              []string
+	}{
+		{"host", hostRecord, []string{prefix}},
+		{"image", "/" + imageRecord, []string{"--source", "oci-archive", "--platform", "linux/amd64", testimage.Archive(t, layer)}},
+		{"image updated", "", []string{"--source", "oci-archive", "--platform", "linux/amd64", testimage.Archive(t, layer,
+			[]testimage.Entry{{Name: imageRecord, Data: canonicalPrefixRecord("openssl", "3.5.0", "0")}})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := executeLint(t, append([]string{"--rule", "ENV014", "--format", "json"}, tc.args...)...)
+			var report policy.Report
+			if decodeErr := json.Unmarshal([]byte(output), &report); decodeErr != nil || report.Status != "completed" {
+				t.Fatalf("lint: %v (%v) %s", err, decodeErr, output)
+			}
+			if tc.findingPath == "" {
+				if err != nil || len(report.Findings) != 0 || report.OutcomeCounts[policy.Pass] != 1 {
+					t.Fatalf("old image layers must not trigger a warning: %v %s", err, output)
+				}
+				return
+			}
+			if ExitCode(err) != 1 || len(report.Findings) != 1 {
+				t.Fatalf("expected one warning: %v %s", err, output)
+			}
+			finding := report.Findings[0]
+			if finding.RuleID != "ENV014" || finding.Severity != policy.Warning || len(finding.Evidence.Paths) != 1 || finding.Evidence.Paths[0] != tc.findingPath {
+				t.Fatalf("expected source-qualified warning: %+v", finding)
+			}
+			for _, want := range []string{old, "3.5.0", tc.findingPath, "hybrid TLS key exchange"} {
+				if !strings.Contains(finding.Message, want) {
+					t.Errorf("finding omits %q: %s", want, finding.Message)
+				}
+			}
+		})
+	}
+}
+
 func TestLintLocalPolicyAndExitCodes(t *testing.T) {
 	prefix := lintFixture(t, 12)
 	t.Chdir(t.TempDir())
