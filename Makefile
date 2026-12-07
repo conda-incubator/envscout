@@ -49,6 +49,13 @@ export TMPDIR := $(TMP_DIR)
 export TMP := $(TMP_DIR)
 export TEMP := $(TMP_DIR)
 
+# Optional:
+ENVSCOUT_GO_PACKAGE ?= ./...
+ENVSCOUT_TEST_EXTRA_OPTS ?=
+ENVSCOUT_VET_EXTRA_OPTS ?=
+ENVSCOUT_LINT_EXTRA_OPTS ?=
+ENVSCOUT_FMT_EXTRA_OPTS ?=
+
 tmp-dir:
 	@mkdir -p "$(TMP_DIR)"
 
@@ -56,7 +63,7 @@ tmp-dir:
 # Shared prerequisite: make runs it once per invocation even when several
 # targets (build test vet lint) are requested together.
 native: | tmp-dir
-	@set -eu; \
+	@set -eux; \
 	  go mod download $(RATTLER_MODULE); \
 	  source_dir="$$(go list -m -f '{{.Dir}}' $(RATTLER_MODULE))"; \
 	  test -n "$$source_dir" || { echo 'go-rattler module source not found' >&2; exit 1; }; \
@@ -66,16 +73,16 @@ build: native
 	go build -trimpath -ldflags "$(GO_LDFLAGS)" -o "$(BINARY)" ./cmd/envscout
 
 test: native
-	go test ./...
+	go test $(ENVSCOUT_GO_PACKAGE) $(ENVSCOUT_TEST_EXTRA_OPTS)
 
 test-race: native
-	go test -race ./...
+	go test -race $(ENVSCOUT_GO_PACKAGE) $(ENVSCOUT_TEST_EXTRA_OPTS)
 
 vet: native
-	go vet ./...
+	go vet $(ENVSCOUT_GO_PACKAGE) $(ENVSCOUT_VET_EXTRA_OPTS)
 
 lint: native
-	golangci-lint run ./...
+	golangci-lint run $(ENVSCOUT_GO_PACKAGE) $(ENVSCOUT_LINT_EXTRA_OPTS)
 
 lint-demo: native
 	go test -count=1 -v ./internal/cli -run '^TestLintImageMultipleRulesAndLayerRetention$$'
@@ -126,10 +133,10 @@ example-lint: build
 	./envscout lint --source oci-archive --platform "$$PLATFORM" --profile container-distroless "$$EXAMPLE_ARCHIVE"
 
 fmt: | tmp-dir
-	gofmt -w cmd internal
+	gofmt -w cmd internal $(ENVSCOUT_FMT_EXTRA_OPTS)
 
 fmt-check: | tmp-dir
-	@test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
+	@test -z "$$(gofmt -l cmd internal $(ENVSCOUT_FMT_EXTRA_OPTS))" || { gofmt -l cmd internal $(ENVSCOUT_FMT_EXTRA_OPTS); exit 1; }
 
 mod-tidy: | tmp-dir
 	go mod tidy
