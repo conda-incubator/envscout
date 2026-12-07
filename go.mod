@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/anchore/stereoscope v0.4.2
-	github.com/anchore/syft v1.57.1
+	github.com/anchore/syft v1.57.2
 	github.com/aquasecurity/go-pep440-version v0.0.1
 	github.com/bmatcuk/doublestar/v4 v4.10.4
 	github.com/buildkite/osc7501 v0.4.0
