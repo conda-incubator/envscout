@@ -86,9 +86,10 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-		env := Environment{Name: path.Base(prefixPath), Path: prefixPath, Kind: KindConda}
+		metaPath := path.Join(prefixPath, "conda-meta")
+		var revision *int = nil
 		if readHistory {
-			histPath := path.Join(prefixPath, "conda-meta", "history")
+			histPath := path.Join(metaPath, "history")
 			rev, herr := imageRevision(ctx, img, searcher, histPath)
 			if err := ctx.Err(); err != nil {
 				return report, err
@@ -96,8 +97,11 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 			if herr != nil && !errors.Is(herr, fs.ErrNotExist) {
 				report.Issues = append(report.Issues, Issue{Path: histPath, Error: herr.Error()})
 			}
-			env.Revision = rev
+			revision = rev
 		}
+		marker := newCondaMeta(metaPath, revision, nil)
+		env, envIssues := marker.resolveEnv(nil)
+		report.Issues = append(report.Issues, envIssues...)
 		report.Environments = append(report.Environments, env)
 	}
 	return report, ctx.Err()

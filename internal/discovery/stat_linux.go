@@ -10,7 +10,10 @@ import (
 // getFileCreatedTS returns the birth time of name inside scope. Stat_t.Ctim is the last
 // status change (updated by every write), not creation, so this uses statx(2) instead.
 // It returns zero when the filesystem does not record a birth time.
-func getFileCreatedTS(scope *os.Root, name string, _ os.FileInfo) (time.Time, error) {
+func getFileCreatedTS(scope *os.Root, name string, _ *os.FileInfo) (time.Time, error) {
+	if scope == nil {
+		return time.Time{}, nil
+	}
 	// O_PATH opens the entry without reading it; opening through scope keeps it confined.
 	f, err := scope.OpenFile(name, unix.O_PATH, 0)
 	if err != nil {
