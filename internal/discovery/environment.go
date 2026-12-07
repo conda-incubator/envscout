@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -128,10 +130,15 @@ func (m EnvMarker) asEnv() Environment {
 
 // resolveEnv returns the corresponding environment, with all info filled in.
 func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
+	version, versionIssues := m.resolveVersion(scope)
+	issues = append(issues, versionIssues...)
+
 	// We assume m.Path is normalized.
 	env = m.asEnv()
+	env.Version = version
 
-	// XXX Update the executable relative to the version.
+	// Update the executable relative to the version.
+	env.Executable = m.getExecutable(version)
 
 	// Fill in missing timestamps.
 	if scope != nil {
@@ -144,6 +151,28 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 		modified, modifiedIssues := m.resolveModified(scope, stat)
 		issues = append(issues, modifiedIssues...)
 		env.Modified = modified
+	}
+
+	return
+}
+
+// resolveVersion returns the environment's Python version.
+func (m EnvMarker) resolveVersion(scope *os.Root) (version string, issues []Issue) {
+	switch m.Kind {
+	case MarkerKindCondaMeta:
+		// XXX Get version from the python-....json file in the conda-meta dir.
+	case MarkerKindVenvCfg:
+		// XXX Get from venv.cfg.
+	}
+
+	if version == "" {
+		exe := m.getExecutable("")
+		cliVersion, err := getVersionFromCLI(exe)
+		if err != nil {
+			issues = append(issues, issueFromError(exe, err))
+		} else {
+			version = cliVersion
+		}
 	}
 
 	return
@@ -201,6 +230,7 @@ const (
 // |            it is the prefix and for global environments it is the executable
 // Kind:        KindConda or KindVenv (or one of the global kinds)
 // Revision:    conda history only and is always nil for venvs
+// Version:     the Python version
 // Prefix:      the environment's prefix directory (see sys.prefix)
 // Executable:  the environment's Python executable (see sys.executable)
 // Created:     indicates approximately when the environment was created
@@ -216,6 +246,7 @@ type Environment struct {
 	Path       string    `json:"path"`
 	Kind       string    `json:"kind"`
 	Revision   *int      `json:"revision,omitzero"`
+	Version    string    `json:"version,omitempty"`
 	Prefix     string    `json:"prefix,omitempty"`
 	Executable string    `json:"executable,omitempty"`
 	Created    time.Time `json:"created,omitzero"`
@@ -262,4 +293,24 @@ func siteModified(scope *os.Root, modified time.Time) time.Time {
 		}
 	}
 	return modified
+}
+
+// getVersionFromCLI runs the given python executable and returns its version.
+func getVersionFromCLI(exe string) (string, error) {
+	if exe == "" {
+		// XXX Fail?
+		return "", nil
+	}
+	// Run "Python -V".
+	cmd := exec.Command(exe, "-V")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", nil
+	}
+	for _, value := range strings.Fields(string(out)) {
+		if value[0] >= '0' && value[0] <= '9' {
+			return value, nil
+		}
+	}
+	return "", nil
 }
