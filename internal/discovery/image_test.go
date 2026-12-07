@@ -20,6 +20,11 @@ import (
 
 const imagePackageJSON = `{"name":"python","version":"3.12"}`
 
+func toJSON(val any) string {
+	encoded, _ := json.MarshalIndent(val, "", "  ")
+	return string(encoded)
+}
+
 func TestFindImageFinalSquash(t *testing.T) {
 	img := loadDiscoveryImage(t,
 		[]testimage.Entry{
@@ -42,12 +47,12 @@ func TestFindImageFinalSquash(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Environment{
-		{Name: "broken", Path: "/broken", Kind: KindConda},
-		{Name: "base", Path: "/opt/base", Kind: KindConda, Revision: intPtr(0)},
-		{Name: "nested", Path: "/opt/base/envs/nested", Kind: KindConda, Revision: nil},
+		{Name: "broken", Path: "/broken", Kind: KindConda, Prefix: "/broken"},
+		{Name: "base", Path: "/opt/base", Kind: KindConda, Revision: intPtr(0), Prefix: "/opt/base"},
+		{Name: "nested", Path: "/opt/base/envs/nested", Kind: KindConda, Revision: nil, Prefix: "/opt/base/envs/nested"},
 	}
 	if !reflect.DeepEqual(report.Environments, want) {
-		t.Fatalf("environments = %+v, want %+v", report.Environments, want)
+		t.Fatalf("\nenvironments:\n%s\nwant:\n%s", toJSON(report.Environments), toJSON(want))
 	}
 	// Only conda-meta *.json matches are examined; the count is not the whole tree.
 	if report.MetadataFilesExamined == 0 || report.MetadataFilesExamined >= len(img.SquashedTree().AllRealPaths()) {
@@ -103,9 +108,9 @@ func TestFindImageLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Environment{{Name: "real", Path: "/real", Kind: KindConda}}
+	want := []Environment{{Name: "real", Path: "/real", Kind: KindConda, Prefix: "/real"}}
 	if !reflect.DeepEqual(report.Environments, want) {
-		t.Fatalf("environments = %+v, want %+v", report.Environments, want)
+		t.Fatalf("\nenvironments:\n%s\nwant:\n%s", toJSON(report.Environments), toJSON(want))
 	}
 	for _, issue := range report.Issues {
 		if !strings.Contains(issue.Error, "link") && !strings.Contains(issue.Error, "absent") {
@@ -162,9 +167,9 @@ func TestFindImagePOSIXPaths(t *testing.T) {
 	})
 	img := &image.Image{Layers: []*image.Layer{{SquashedTree: tree}}, FileCatalog: catalog}
 	report, err := FindImage(context.Background(), img, false)
-	want := []Environment{{Name: `odd\name`, Path: `/odd\name`, Kind: KindConda}}
+	want := []Environment{{Name: `odd\name`, Path: `/odd\name`, Kind: KindConda, Prefix: `/odd\name`}}
 	if err != nil || !reflect.DeepEqual(report.Environments, want) || len(report.Issues) != 0 {
-		t.Fatalf("report = %+v, error = %v, want %+v", report, err, want)
+		t.Fatalf("\nreport:\n%s\nerror = %v\nwant:\n%+s", toJSON(report), err, toJSON(want))
 	}
 }
 

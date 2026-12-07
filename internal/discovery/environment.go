@@ -101,6 +101,7 @@ func (m EnvMarker) asEnv() Environment {
 		Path:     prefix,
 		Kind:     m.Kind.AsEnvKind(),
 		Revision: m.CondaRevision,
+		Prefix:   prefix,
 		Created:  m.Created,
 		Modified: m.Modified,
 	}
@@ -177,8 +178,9 @@ const (
 // |            the name is omitted for global environments
 // Path:        identifies the environment uniquely; for virtual environments
 // |            it is the prefix and for global environments it is the executable
-// Kind:        one of the Kind* values
+// Kind:        KindConda or KindVenv (or one of the global kinds)
 // Revision:    conda history only and is always nil for venvs
+// Prefix:      the environment's prefix directory (see sys.prefix)
 // Created:     indicates approximately when the environment was created
 // Modified:    when the environment was last changed, including when installed dist
 // |            packages were changed
@@ -192,6 +194,7 @@ type Environment struct {
 	Path     string    `json:"path"`
 	Kind     string    `json:"kind"`
 	Revision *int      `json:"revision,omitzero"`
+	Prefix   string    `json:"prefix,omitempty"`
 	Created  time.Time `json:"created,omitzero"`
 	Modified time.Time `json:"modified,omitzero"`
 }
