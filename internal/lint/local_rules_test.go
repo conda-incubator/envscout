@@ -37,6 +37,42 @@ func localDistribution(name, version, owner string) evidence.PythonDistribution 
 		Path: "/env/lib/python3.14/site-packages/" + name + "-" + version + ".dist-info/METADATA"}
 }
 
+func TestOpenSSLVersionEvidence(t *testing.T) {
+	for profile, defaults := range mustRule(t, "ENV014").Defaults {
+		if defaults.Enabled || defaults.Severity != Warning {
+			t.Fatalf("ENV014/%s defaults = %+v, want opt-in warning", profile, defaults)
+		}
+	}
+	p := enginePolicy(t, "dir", "local", "ENV014")
+	for _, tc := range []struct {
+		name, pkg, version string
+		partial            bool
+		want               Status
+	}{
+		{"legacy patch letter", "openssl", "1.1.1w", false, FindingStatus},
+		{"prerelease", "openssl", "3.5.0rc1", false, FindingStatus},
+		{"minimum", "openssl", "3.5", false, Pass},
+		{"later series", "openssl", "3.10.0", false, Pass},
+		{"different package", "pyopenssl", "25.3.0", false, NotApplicable},
+		{"invalid version", "openssl", "no/version", false, Unknown},
+		{"partial with old version", "openssl", "3.0.22", true, FindingStatus},
+		{"partial with new version", "openssl", "3.5.0", true, Unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := localTarget(localRecord(tc.pkg, tc.version))
+			if tc.partial {
+				target.Coverage[evidence.CapCondaRecords] = evidence.Partial
+				target.Prefixes[0].RecordCoverage = evidence.Partial
+			}
+			report := engineEvaluate(target, p)
+			if report.OutcomeCounts[tc.want] != 1 || (len(report.Findings) == 1) != (tc.want == FindingStatus) ||
+				(report.Status == "incomplete") != tc.partial {
+				t.Fatalf("wrong result for version evidence: %+v", report)
+			}
+		})
+	}
+}
+
 func TestUnownedDistributionSurvivesUnrelatedDiscoveryFailure(t *testing.T) {
 	target := localTarget(localRecord("python", "3.13"))
 	target.Python = []evidence.PythonDistribution{localDistribution("click", "8", "")}

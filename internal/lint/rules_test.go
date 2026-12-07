@@ -73,16 +73,16 @@ func TestRegistryInvariants(t *testing.T) {
 	if len(seen) != len(registry) {
 		t.Fatalf("ListRules returned %d rules for %d registry entries", len(seen), len(registry))
 	}
-	if len(seen) != 19 || available != 18 {
-		t.Fatalf("Phase4 registry has %d total/%d available rules, want 19/18", len(seen), available)
+	if len(seen) != 20 || available != 19 {
+		t.Fatalf("registry has %d total/%d available rules, want 20/19", len(seen), available)
 	}
 	for _, group := range []struct {
 		prefix string
 		count  int
-	}{{"ENV", 13}, {"IMG", 6}} {
+	}{{"ENV", 14}, {"IMG", 6}} {
 		for i := 1; i <= group.count; i++ {
 			if !seen[fmt.Sprintf("%s%03d", group.prefix, i)] {
-				t.Errorf("missing contiguous Phase4 rule %s%03d", group.prefix, i)
+				t.Errorf("missing contiguous rule %s%03d", group.prefix, i)
 			}
 		}
 	}

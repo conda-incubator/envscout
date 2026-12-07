@@ -210,6 +210,18 @@ var registry = []Rule{
 		Defaults:   profileDefaults(profiles, allWarning, nil), Check: checkCAPackages,
 	},
 	{
+		ID: "ENV014", Version: "1", Name: "Conda OpenSSL below " + openSSLHybridTLSMinimum, Category: "security-maintenance",
+		Description: "OpenSSL " + openSSLHybridTLSMinimum + " introduced built-in ML-KEM and hybrid key exchange groups for TLS 1.3.",
+		TargetKinds: []string{"dir", "oci-archive"}, Capabilities: []string{evidence.CapPrefixes, evidence.CapCondaRecords}, Available: true,
+		Confidence: "high", Fix: "Use a supported, patched OpenSSL release at or above " + openSSLHybridTLSMinimum + " in the environment spec or image build. Refresh any lockfile, rebuild, and verify which library and TLS key exchange group the application uses.",
+		References: []string{"https://openssl-library.org/post/2025-04-08-openssl-35-final-release/", "https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/"},
+		Exceptions: []string{
+			"Only installed conda `openssl` records are checked. System libraries, wheel-bundled copies and libraries linked into applications are not inspected.",
+			"Version is not a vulnerability or compliance verdict. Builds may omit or backport features, and runtime configuration and peers determine which TLS group is negotiated. TLS 1.3 alone does not establish post-quantum protection.",
+		},
+		Defaults: profileDefaults(nil, allWarning, nil), Check: checkOpenSSLVersion,
+	},
+	{
 		ID: "IMG001", Version: "2", Name: "Package archives shipped in image", Category: "footprint",
 		Description: "Cached downloads add content to the image after installation has finished.",
 		TargetKinds: []string{"oci-archive"}, Capabilities: []string{evidence.CapFinalCache}, Available: true,

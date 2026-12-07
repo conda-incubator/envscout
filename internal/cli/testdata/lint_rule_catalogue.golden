@@ -148,6 +148,17 @@ ENV013  CA packages below eMudhra remediation minimum
     Only conda package metadata and local virtualenv certifi distribution metadata are checked, not inherited system packages, pip-vendored copies, PEM contents, custom CA files or the operating system trust store.
     Python/package pins or retired platforms may prevent updates; use a supported environment or distribution rather than disabling TLS verification.
 
+ENV014  Conda OpenSSL below 3.5.0
+  Why: OpenSSL 3.5.0 introduced built-in ML-KEM and hybrid key exchange groups for TLS 1.3.
+  Fix: Use a supported, patched OpenSSL release at or above 3.5.0 in the environment spec or image build. Refresh any lockfile, rebuild, and verify which library and TLS key exchange group the application uses.
+  Enabled profiles: none (opt-in)
+  Docs:
+    https://openssl-library.org/post/2025-04-08-openssl-35-final-release/
+    https://docs.openssl.org/3.5/man3/SSL_CTX_set1_curves/
+  Exceptions:
+    Only installed conda `openssl` records are checked. System libraries, wheel-bundled copies and libraries linked into applications are not inspected.
+    Version is not a vulnerability or compliance verdict. Builds may omit or backport features, and runtime configuration and peers determine which TLS group is negotiated. TLS 1.3 alone does not establish post-quantum protection.
+
 IMG001  Package archives shipped in image
   Why: Cached downloads add content to the image after installation has finished.
   Fix: Add `conda clean --tarballs -y` to the same `RUN` step that installs packages, or keep downloads in a BuildKit cache mount.
