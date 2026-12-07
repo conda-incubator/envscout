@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -162,7 +163,14 @@ func (m EnvMarker) resolveVersion(scope *os.Root) (version string, issues []Issu
 	case MarkerKindCondaMeta:
 		// XXX Get version from the python-....json file in the conda-meta dir.
 	case MarkerKindVenvCfg:
-		// XXX Get from venv.cfg.
+		if scope != nil {
+			_, cfgVersion, err := readVenvCfg(scope, pyvenvMarker)
+			if err != nil {
+				issues = append(issues, issueFromError(m.Path, err))
+			} else {
+				version = cfgVersion
+			}
+		}
 	}
 
 	if version == "" {
@@ -266,6 +274,19 @@ func getVenvExe(prefix string, version string) string {
 	}
 }
 
+// getGlobalExe infers the python executable for the given env prefix.
+func getGlobalExe(prefix string, version string) string {
+	if prefix == "" {
+		return ""
+	}
+	name := getVersionExeName(version)
+	if runtime.GOOS == "windows" {
+		return filepath.Join(prefix, fmt.Sprintf("%s.exe", name))
+	} else {
+		return filepath.Join(prefix, "bin", name)
+	}
+}
+
 // getVersionExeName returns the version-specific name for a python executable.
 func getVersionExeName(version string) string {
 	if version == "" {
@@ -313,4 +334,80 @@ func getVersionFromCLI(exe string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// readVenvCfg reads the given pyvenv.cfg file and returns the contained
+// version and base env python executable, if identified therein.
+func readVenvCfg(scope *os.Root, filename string) (baseExe string, version string, err error) {
+	if filename == "" {
+		// XXX Fail?
+		return "", "", nil
+	}
+	relfile := filename
+	if scope == nil {
+		prefix, name := filepath.Split(filename)
+		if name != pyvenvMarker {
+			return "", "", nil
+		}
+		opened, err := os.OpenRoot(prefix)
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", "", nil
+		} else if err != nil {
+			return "", "", err
+		}
+		defer func() { _ = scope.Close() }()
+		scope = opened
+		relfile = name
+	}
+	infile, err := scope.Open(relfile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", "", nil
+	} else if err != nil {
+		return "", "", err
+	}
+	defer func() { _ = infile.Close() }()
+
+	cfg, err := readSimpleIni(infile)
+	if err != nil {
+		return "", "", err
+	}
+	version = cfg["version"]
+	baseExe = cfg["executable"]
+	if baseExe == "" && version != "" {
+		binDir := cfg["home"]
+		basePrefix := filepath.Dir(binDir)
+		if basePrefix != "" {
+			baseExe = getGlobalExe(basePrefix, version)
+		}
+	}
+	// XXX Normalize baseExe?
+	return baseExe, version, nil
+}
+
+// readSimpleIni parses the content of the given .ini file.
+func readSimpleIni(infile *os.File) (map[string]string, error) {
+	if infile == nil {
+		// XXX Fail?
+		return nil, nil
+	}
+
+	data := make(map[string]string)
+	reader := bufio.NewReader(infile)
+	for {
+		line, err := reader.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			parts := strings.SplitN(line, "=", 2)
+			if len(parts) == 2 {
+				key, value := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				if key != "" {
+					data[key] = value
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return data, nil
 }
