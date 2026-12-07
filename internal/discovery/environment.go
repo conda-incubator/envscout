@@ -2,9 +2,12 @@ package discovery
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"time"
 )
 
@@ -92,18 +95,34 @@ func (m EnvMarker) getPrefix() string {
 	}
 }
 
+// getExecutable returns the corresponding Python executable.
+// It returns "" if it couldn't be resolved.
+func (m EnvMarker) getExecutable(version string) string {
+	switch m.Kind {
+	case MarkerKindCondaMeta:
+		prefix := m.getPrefix()
+		return getVenvExe(prefix, version)
+	case MarkerKindVenvCfg:
+		prefix := m.getPrefix()
+		return getVenvExe(prefix, version)
+	default:
+		panic("not reachable")
+	}
+}
+
 // asEnv returns the corresponding environment, without filling in
 // any info (expect what can be simply inferred).
 func (m EnvMarker) asEnv() Environment {
 	prefix := m.getPrefix()
 	return Environment{
-		Name:     filepath.Base(prefix),
-		Path:     prefix,
-		Kind:     m.Kind.AsEnvKind(),
-		Revision: m.CondaRevision,
-		Prefix:   prefix,
-		Created:  m.Created,
-		Modified: m.Modified,
+		Name:       filepath.Base(prefix),
+		Path:       prefix,
+		Kind:       m.Kind.AsEnvKind(),
+		Revision:   m.CondaRevision,
+		Prefix:     prefix,
+		Executable: m.getExecutable(""),
+		Created:    m.Created,
+		Modified:   m.Modified,
 	}
 }
 
@@ -111,6 +130,8 @@ func (m EnvMarker) asEnv() Environment {
 func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
 	// We assume m.Path is normalized.
 	env = m.asEnv()
+
+	// XXX Update the executable relative to the version.
 
 	// Fill in missing timestamps.
 	if scope != nil {
@@ -181,6 +202,7 @@ const (
 // Kind:        KindConda or KindVenv (or one of the global kinds)
 // Revision:    conda history only and is always nil for venvs
 // Prefix:      the environment's prefix directory (see sys.prefix)
+// Executable:  the environment's Python executable (see sys.executable)
 // Created:     indicates approximately when the environment was created
 // Modified:    when the environment was last changed, including when installed dist
 // |            packages were changed
@@ -190,13 +212,37 @@ const (
 // from JSON output.
 // XXX Rename Revision to CondaRevision?
 type Environment struct {
-	Name     string    `json:"name"`
-	Path     string    `json:"path"`
-	Kind     string    `json:"kind"`
-	Revision *int      `json:"revision,omitzero"`
-	Prefix   string    `json:"prefix,omitempty"`
-	Created  time.Time `json:"created,omitzero"`
-	Modified time.Time `json:"modified,omitzero"`
+	Name       string    `json:"name"`
+	Path       string    `json:"path"`
+	Kind       string    `json:"kind"`
+	Revision   *int      `json:"revision,omitzero"`
+	Prefix     string    `json:"prefix,omitempty"`
+	Executable string    `json:"executable,omitempty"`
+	Created    time.Time `json:"created,omitzero"`
+	Modified   time.Time `json:"modified,omitzero"`
+}
+
+// getVenvExe infers the python executable for the given env prefix.
+func getVenvExe(prefix string, version string) string {
+	if prefix == "" {
+		return ""
+	}
+	name := getVersionExeName(version)
+	if runtime.GOOS == "windows" {
+		return filepath.Join(prefix, "Scripts", fmt.Sprintf("%s.exe", name))
+	} else {
+		return filepath.Join(prefix, "bin", name)
+	}
+}
+
+// getVersionExeName returns the version-specific name for a python executable.
+func getVersionExeName(version string) string {
+	if version == "" {
+		return "python3"
+	}
+	match := regexp.MustCompile(`^(?:python)?(\d+)\.(\d+)`).FindStringSubmatch(version)
+	major, minor := match[1], match[2]
+	return fmt.Sprintf("python%s.%s", major, minor)
 }
 
 // venvSitePackages matches a venv's site-packages directories on POSIX and Windows.
