@@ -131,12 +131,19 @@ func (m EnvMarker) asEnv() Environment {
 
 // resolveEnv returns the corresponding environment, with all info filled in.
 func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
-	version, versionIssues := m.resolveVersion(scope)
-	issues = append(issues, versionIssues...)
+	baseExe, version, baseIssues := m.resolveBase(scope)
+	issues = append(issues, baseIssues...)
+
+	if version == "" {
+		resolvedVersion, versionIssues := m.resolveVersion(nil)
+		issues = append(issues, versionIssues...)
+		version = resolvedVersion
+	}
 
 	// We assume m.Path is normalized.
 	env = m.asEnv()
 	env.Version = version
+	env.Base = baseExe
 
 	// Update the executable relative to the version.
 	env.Executable = m.getExecutable(version)
@@ -155,6 +162,50 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 	}
 
 	return
+}
+
+// resolveBase figured out the base env python executable and version, where possible.
+func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, issues []Issue) {
+	envExe := ""
+	switch m.Kind {
+	case MarkerKindCondaMeta:
+		// sys.base_prefix is the same as sys.prefix, which incorrectly
+		// implies a global environment, so it isn't clear what baseExe
+		// should be.
+		// XXX Figure it out.
+		baseExe = ""
+	case MarkerKindVenvCfg:
+		filename := m.Path
+		var err error
+		baseExe, version, err = readVenvCfg(scope, filename)
+		if err != nil {
+			issues = append(issues, issueFromError(filename, err))
+		}
+		if baseExe == "" {
+			// We'll call identifyBase() later.
+			envExe = getVenvExe(m.getPrefix(), version)
+		}
+	default:
+		panic("not reachable")
+	}
+
+	if baseExe == "" && envExe != "" {
+		identified, baseVersion, err := identifyBase(envExe)
+		if err != nil {
+			issues = append(issues, issueFromError(envExe, err))
+		} else {
+			baseExe = identified
+			if baseVersion != "" {
+				if version == "" {
+					version = baseVersion
+				} else if baseVersion != version {
+					// XXX Emit an issue?
+				}
+			}
+		}
+	}
+
+	return baseExe, version, issues
 }
 
 // resolveVersion returns the environment's Python version.
@@ -241,6 +292,7 @@ const (
 // Version:     the Python version
 // Prefix:      the environment's prefix directory (see sys.prefix)
 // Executable:  the environment's Python executable (see sys.executable)
+// Base:        the python executable of the base environment (see sys.base_prefix)
 // Created:     indicates approximately when the environment was created
 // Modified:    when the environment was last changed, including when installed dist
 // |            packages were changed
@@ -257,6 +309,7 @@ type Environment struct {
 	Version    string    `json:"version,omitempty"`
 	Prefix     string    `json:"prefix,omitempty"`
 	Executable string    `json:"executable,omitempty"`
+	Base       string    `json:"base,omitempty"`
 	Created    time.Time `json:"created,omitzero"`
 	Modified   time.Time `json:"modified,omitzero"`
 }
@@ -336,6 +389,30 @@ func getVersionFromCLI(exe string) (string, error) {
 	return "", nil
 }
 
+// identifyBase runs the given python executable and returns its version
+// and base env executable.
+func identifyBase(exe string) (baseExe string, version string, err error) {
+	if exe == "" {
+		// XXX Fail?
+		return "", "", nil
+	}
+	// Ask the Python executable.
+	cmd := exec.Command(exe, "-c", "import sys; print(sys.base_prefix, sys.version, sep='|;')")
+	line, err := cmd.Output()
+	if err != nil {
+		return "", "", nil
+	}
+	// We don't check if it exists.  The caller can do that.
+	parts := strings.Split(string(line), "|;")
+	if len(parts) != 2 {
+		// XXX Fail?
+		return "", "", nil
+	}
+	basePrefix, versionStr := parts[0], parts[1]
+	version = strings.Fields(versionStr)[0]
+	return getGlobalExe(basePrefix, version), version, nil
+}
+
 // readVenvCfg reads the given pyvenv.cfg file and returns the contained
 // version and base env python executable, if identified therein.
 func readVenvCfg(scope *os.Root, filename string) (baseExe string, version string, err error) {
@@ -343,6 +420,7 @@ func readVenvCfg(scope *os.Root, filename string) (baseExe string, version strin
 		// XXX Fail?
 		return "", "", nil
 	}
+
 	relfile := filename
 	if scope == nil {
 		prefix, name := filepath.Split(filename)
@@ -358,6 +436,12 @@ func readVenvCfg(scope *os.Root, filename string) (baseExe string, version strin
 		defer func() { _ = scope.Close() }()
 		scope = opened
 		relfile = name
+	} else if filepath.IsAbs(relfile) {
+		rel, err := filepath.Rel(scope.Name(), relfile)
+		if err != nil {
+			return "", "", err
+		}
+		relfile = rel
 	}
 	infile, err := scope.Open(relfile)
 	if errors.Is(err, fs.ErrNotExist) {
