@@ -1,13 +1,15 @@
 package discovery
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"syscall"
 	"time"
 )
 
 // getFileCreateTS extracts the file creation timestamp from the stat info.
-func getFileCreatedTS(_ *os.Root, _ string, info *os.FileInfo) (time.Time, error) {
+func getFileCreatedTS(scope *os.Root, name string, info *os.FileInfo) (time.Time, error) {
 	if info == nil {
 		if scope == nil {
 			return time.Time{}, nil
