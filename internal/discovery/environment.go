@@ -273,9 +273,8 @@ func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, 
 			if baseVersion != "" {
 				if version == "" {
 					version = baseVersion
-				} else if baseVersion != version {
-					// XXX Emit an issue?
 				}
+				// XXX Otherwise make sure baseVersion == version (emit issue)?
 			}
 		}
 	}
@@ -406,12 +405,20 @@ type Environment struct {
 // IsGlobal indicates whether or not the environment's kind
 // is one of the global kinds.
 func (env Environment) IsGlobal() bool {
-	if env.Kind == KindSystem {
+	switch env.Kind {
+	case KindUnknown:
+		return false
+	case KindSystem:
 		return true
-	} else if env.Kind == KindUser {
+	case KindUser:
 		return true
+	case KindConda:
+		return false
+	case KindVenv:
+		return false
+	default:
+		panic("not reachable")
 	}
-	return false
 }
 
 // getGlobalPrefix infers the env prefix for the given python executable.
