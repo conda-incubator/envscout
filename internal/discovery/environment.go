@@ -17,6 +17,7 @@ import (
 type MarkerKind string
 
 // Environment marker kinds.
+// Other possibilities (global): homebrew, pyorg, win-store, pyenv
 const (
 	MarkerKindUnknown   MarkerKind = ""
 	MarkerKindSystemExe MarkerKind = "system-exe"
@@ -70,11 +71,11 @@ func (k MarkerKind) AsEnvKind() string {
 // Created:         indicates approximately when the environment was created
 // Modified:        when the environment was last changed
 type EnvMarker struct {
-	Path          string
-	Kind          MarkerKind
-	CondaRevision *int
-	Created       time.Time
-	Modified      time.Time
+	Path          string     `json:"path"`
+	Kind          MarkerKind `json:"kind"`
+	CondaRevision *int       `json:"condaRevision,omitzero"`
+	Created       time.Time  `json:"created,omitzero"`
+	Modified      time.Time  `json:"modified,omitzero"`
 }
 
 func newEnvMarker(path string, kind MarkerKind, stat *os.FileInfo) EnvMarker {
@@ -105,7 +106,7 @@ func newSystemExe(path string, stat *os.FileInfo) EnvMarker {
 
 // newUserExe returns an env marker based on the given filename and info.
 func newUserExe(path string, stat *os.FileInfo) EnvMarker {
-	return newEnvMarker(path, MarkerKindSystemExe, stat)
+	return newEnvMarker(path, MarkerKindUserExe, stat)
 }
 
 // newVenvCfg returns an env marker based on the given filename and info.
