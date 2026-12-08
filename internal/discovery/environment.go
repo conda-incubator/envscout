@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Environment marker kind.
+// MarkerKind identifies the kind of environment marker.
 type MarkerKind string
 
 // Environment marker kinds.
