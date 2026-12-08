@@ -225,17 +225,10 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 	env.Executable = m.getExecutable(version)
 
 	// Fill in missing timestamps.
-	if scope != nil {
-		var stat *os.FileInfo = nil
-
-		created, createdIssues := m.resolveCreated(scope, stat)
-		issues = append(issues, createdIssues...)
-		env.Created = created
-
-		modified, modifiedIssues := m.resolveModified(scope, stat)
-		issues = append(issues, modifiedIssues...)
-		env.Modified = modified
-	}
+	created, modified, tsIssues := m.resolveTimestamps(scope, nil)
+	issues = append(issues, tsIssues...)
+	env.Created = created
+	env.Modified = modified
 
 	return
 }
@@ -315,6 +308,17 @@ func (m EnvMarker) resolveVersion(scope *os.Root) (version string, issues []Issu
 			version = cliVersion
 		}
 	}
+
+	return
+}
+
+// resolveTimestamps returns the created and modified timestamps, if possible.
+func (m EnvMarker) resolveTimestamps(scope *os.Root, stat *os.FileInfo) (created time.Time, modified time.Time, issues []Issue) {
+	created, createdIssues := m.resolveCreated(scope, stat)
+	issues = append(issues, createdIssues...)
+
+	modified, modifiedIssues := m.resolveModified(scope, stat)
+	issues = append(issues, modifiedIssues...)
 
 	return
 }
