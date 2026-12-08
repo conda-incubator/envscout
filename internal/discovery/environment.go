@@ -18,13 +18,41 @@ type MarkerKind string
 
 // Environment marker kinds.
 const (
+	MarkerKindUnknown   MarkerKind = ""
+	MarkerKindSystemExe MarkerKind = "system-exe"
+	MarkerKindUserExe   MarkerKind = "user-exe"
 	MarkerKindCondaMeta MarkerKind = "conda-meta"
 	MarkerKindVenvCfg   MarkerKind = "venv-cfg"
 )
 
+// IsGlobal indicates whether or not the environment kind
+// is one of the global kinds.
+func (k MarkerKind) IsGlobal() bool {
+	switch k {
+	case MarkerKindUnknown:
+		return false
+	case MarkerKindSystemExe:
+		return true
+	case MarkerKindUserExe:
+		return true
+	case MarkerKindCondaMeta:
+		return false
+	case MarkerKindVenvCfg:
+		return false
+	default:
+		panic("not reachable")
+	}
+}
+
 // AsEnvKind converts the marker kind to an env kind.
 func (k MarkerKind) AsEnvKind() string {
 	switch k {
+	case MarkerKindUnknown:
+		return KindUnknown
+	case MarkerKindSystemExe:
+		return KindSystem
+	case MarkerKindUserExe:
+		return KindUser
 	case MarkerKindVenvCfg:
 		return KindVenv
 	case MarkerKindCondaMeta:
@@ -61,6 +89,25 @@ func newEnvMarker(path string, kind MarkerKind, stat *os.FileInfo) EnvMarker {
 	return marker
 }
 
+// newGlobalExe returns an env marker based on the given filename and info.
+func newGlobalExe(path string, stat *os.FileInfo) EnvMarker {
+	if isSystemInstallation(path) {
+		return newSystemExe(path, stat)
+	} else {
+		return newUserExe(path, stat)
+	}
+}
+
+// newSystemExe returns an env marker based on the given filename and info.
+func newSystemExe(path string, stat *os.FileInfo) EnvMarker {
+	return newEnvMarker(path, MarkerKindSystemExe, stat)
+}
+
+// newUserExe returns an env marker based on the given filename and info.
+func newUserExe(path string, stat *os.FileInfo) EnvMarker {
+	return newEnvMarker(path, MarkerKindSystemExe, stat)
+}
+
 // newVenvCfg returns an env marker based on the given filename and info.
 func newVenvCfg(path string, stat *os.FileInfo) EnvMarker {
 	return newEnvMarker(path, MarkerKindVenvCfg, stat)
@@ -76,6 +123,14 @@ func newCondaMeta(path string, revision *int, stat *os.FileInfo) EnvMarker {
 // relPath returns the marker's path relative to the env prefix.
 func (m EnvMarker) relPath() string {
 	switch m.Kind {
+	case MarkerKindUnknown:
+		return ""
+	case MarkerKindSystemExe:
+		relPath, _ := filepath.Rel(m.getPrefix(), m.Path)
+		return relPath
+	case MarkerKindUserExe:
+		relPath, _ := filepath.Rel(m.getPrefix(), m.Path)
+		return relPath
 	case MarkerKindCondaMeta:
 		return filepath.Base(m.Path)
 	case MarkerKindVenvCfg:
@@ -89,6 +144,12 @@ func (m EnvMarker) relPath() string {
 func (m EnvMarker) getPrefix() string {
 	// We assume m.Path is normalized.
 	switch m.Kind {
+	case MarkerKindUnknown:
+		return ""
+	case MarkerKindSystemExe:
+		return getGlobalPrefix(m.Path)
+	case MarkerKindUserExe:
+		return getGlobalPrefix(m.Path)
 	case MarkerKindCondaMeta:
 		return filepath.Dir(m.Path)
 	case MarkerKindVenvCfg:
@@ -102,6 +163,12 @@ func (m EnvMarker) getPrefix() string {
 // It returns "" if it couldn't be resolved.
 func (m EnvMarker) getExecutable(version string) string {
 	switch m.Kind {
+	case MarkerKindUnknown:
+		return ""
+	case MarkerKindSystemExe:
+		return m.Path
+	case MarkerKindUserExe:
+		return m.Path
 	case MarkerKindCondaMeta:
 		prefix := m.getPrefix()
 		return getVenvExe(prefix, version)
@@ -117,13 +184,22 @@ func (m EnvMarker) getExecutable(version string) string {
 // any info (expect what can be simply inferred).
 func (m EnvMarker) asEnv() Environment {
 	prefix := m.getPrefix()
+	exe := m.getExecutable("")
+	var name, path string
+	if m.Kind.IsGlobal() {
+		path = exe
+		name = ""
+	} else {
+		path = prefix
+		name = filepath.Base(prefix)
+	}
 	return Environment{
-		Name:       filepath.Base(prefix),
-		Path:       prefix,
+		Path:       path,
 		Kind:       m.Kind.AsEnvKind(),
+		Name:       name,
 		Revision:   m.CondaRevision,
 		Prefix:     prefix,
-		Executable: m.getExecutable(""),
+		Executable: exe,
 		Created:    m.Created,
 		Modified:   m.Modified,
 	}
@@ -168,6 +244,12 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, issues []Issue) {
 	envExe := ""
 	switch m.Kind {
+	case MarkerKindUnknown:
+		return
+	case MarkerKindSystemExe:
+		baseExe = m.Path
+	case MarkerKindUserExe:
+		baseExe = m.Path
 	case MarkerKindCondaMeta:
 		// sys.base_prefix is the same as sys.prefix, which incorrectly
 		// implies a global environment, so it isn't clear what baseExe
@@ -277,17 +359,20 @@ func (m EnvMarker) resolveModified(scope *os.Root, stat *os.FileInfo) (modified 
 
 // Environment kinds. Kind is set on every discovered environment.
 const (
-	KindConda = "conda"
-	KindVenv  = "venv"
+	KindUnknown = ""
+	KindSystem  = "system-installed"
+	KindUser    = "user-installed"
+	KindConda   = "conda"
+	KindVenv    = "venv"
 )
 
 // Environment is a Python installation.
 //
-// Name:        for virtual environments, the directory name, not a registry alias;
-// |            the name is omitted for global environments
 // Path:        identifies the environment uniquely; for virtual environments
 // |            it is the prefix and for global environments it is the executable
 // Kind:        KindConda or KindVenv (or one of the global kinds)
+// Name:        for virtual environments, the directory name, not a registry alias;
+// |            the name is omitted for global environments
 // Revision:    conda history only and is always nil for venvs
 // Version:     the Python version
 // Prefix:      the environment's prefix directory (see sys.prefix)
@@ -302,9 +387,9 @@ const (
 // from JSON output.
 // XXX Rename Revision to CondaRevision?
 type Environment struct {
-	Name       string    `json:"name"`
 	Path       string    `json:"path"`
 	Kind       string    `json:"kind"`
+	Name       string    `json:"name,omitempty"`
 	Revision   *int      `json:"revision,omitzero"`
 	Version    string    `json:"version,omitempty"`
 	Prefix     string    `json:"prefix,omitempty"`
@@ -314,16 +399,30 @@ type Environment struct {
 	Modified   time.Time `json:"modified,omitzero"`
 }
 
-// getVenvExe infers the python executable for the given env prefix.
-func getVenvExe(prefix string, version string) string {
-	if prefix == "" {
+// IsGlobal indicates whether or not the environment's kind
+// is one of the global kinds.
+func (env Environment) IsGlobal() bool {
+	if env.Kind == KindSystem {
+		return true
+	} else if env.Kind == KindUser {
+		return true
+	}
+	return false
+}
+
+// getGlobalPrefix infers the env prefix for the given python executable.
+func getGlobalPrefix(exe string) string {
+	if exe == "" {
 		return ""
 	}
-	name := getVersionExeName(version)
+	bindir := filepath.Dir(exe)
 	if runtime.GOOS == "windows" {
-		return filepath.Join(prefix, "Scripts", fmt.Sprintf("%s.exe", name))
+		return bindir
 	} else {
-		return filepath.Join(prefix, "bin", name)
+		if filepath.Base(bindir) != "bin" {
+			return ""
+		}
+		return filepath.Dir(bindir)
 	}
 }
 
@@ -335,6 +434,19 @@ func getGlobalExe(prefix string, version string) string {
 	name := getVersionExeName(version)
 	if runtime.GOOS == "windows" {
 		return filepath.Join(prefix, fmt.Sprintf("%s.exe", name))
+	} else {
+		return filepath.Join(prefix, "bin", name)
+	}
+}
+
+// getVenvExe infers the python executable for the given env prefix.
+func getVenvExe(prefix string, version string) string {
+	if prefix == "" {
+		return ""
+	}
+	name := getVersionExeName(version)
+	if runtime.GOOS == "windows" {
+		return filepath.Join(prefix, "Scripts", fmt.Sprintf("%s.exe", name))
 	} else {
 		return filepath.Join(prefix, "bin", name)
 	}
@@ -367,6 +479,29 @@ func siteModified(scope *os.Root, modified time.Time) time.Time {
 		}
 	}
 	return modified
+}
+
+// isSystemInstallation determines if the given python executable
+// is a system-installed Python.
+func isSystemInstallation(exe string) bool {
+	if exe == "" {
+		return false
+	} else if runtime.GOOS == "windows" {
+		// Windows doesn't have one.
+		return false
+	} else if runtime.GOOS == "darwin" {
+		// MacOS doesn't have one?
+		return false
+	} else if runtime.GOOS == "linux" {
+		prefix := getGlobalPrefix(exe)
+		if prefix == "/usr" || prefix == "/usr/local" {
+			return true
+		}
+		return false
+	} else {
+		// We don't try to guess for anything else.
+		return false
+	}
 }
 
 // getVersionFromCLI runs the given python executable and returns its version.

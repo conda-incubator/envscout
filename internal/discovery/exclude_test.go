@@ -55,7 +55,7 @@ func TestFindNestedRootCannotBypassParentRelativeExclusion(t *testing.T) {
 	}
 	report, err := Find(ctx, []string{root, project}, false)
 	if err != nil || len(report.Environments) != 1 || report.Environments[0].Name != "keep" {
-		t.Fatalf("an overlapping root must not rediscover the parent's excluded subtree: %+v %v", report, err)
+		t.Fatalf("an overlapping root must not rediscover the parent's excluded subtree: %v\n%s", err, toJSON(report))
 	}
 }
 
