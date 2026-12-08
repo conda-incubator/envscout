@@ -102,7 +102,7 @@ func TestImageCommandPartialHistoryKeepsIdentityAndIssues(t *testing.T) {
 				if report.Image.ManifestDigest == "" || report.Image.Input != archive {
 					t.Fatalf("loaded identity dropped: %+v", report.Image)
 				}
-				if report.Status != inventory.StatusIncomplete || len(report.Issues) != 1 || len(report.Environments) != 1 || report.Environments[0].Path != filepath.Clean("/env") {
+				if report.Status != inventory.StatusIncomplete || len(report.Issues) != 1 || len(report.Environments) != 1 || report.Environments[0].Path != "/env" {
 					t.Fatalf("want incomplete with 1 issue and 1 environment: %s", stdout)
 				}
 				if !strings.HasSuffix(report.Issues[0].Path, "conda-meta/history") {

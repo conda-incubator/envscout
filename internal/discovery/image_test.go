@@ -47,9 +47,9 @@ func TestFindImageFinalSquash(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Environment{
-		{Name: "broken", Path: "/broken", Kind: KindConda, Prefix: "/broken", Executable: "/broken/bin/python3"},
-		{Name: "base", Path: "/opt/base", Kind: KindConda, Revision: intPtr(0), Prefix: "/opt/base", Executable: "/opt/base/bin/python3"},
-		{Name: "nested", Path: "/opt/base/envs/nested", Kind: KindConda, Revision: nil, Prefix: "/opt/base/envs/nested", Executable: "/opt/base/envs/nested/bin/python3"},
+		{Name: "broken", Path: "/broken", Kind: KindConda, Prefix: "/broken"},
+		{Name: "base", Path: "/opt/base", Kind: KindConda, Revision: intPtr(0), Prefix: "/opt/base"},
+		{Name: "nested", Path: "/opt/base/envs/nested", Kind: KindConda, Revision: nil, Prefix: "/opt/base/envs/nested"},
 	}
 	if !reflect.DeepEqual(report.Environments, want) {
 		t.Fatalf("\nenvironments:\n%s\nwant:\n%s", toJSON(report.Environments), toJSON(want))
@@ -108,7 +108,9 @@ func TestFindImageLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Environment{{Name: "real", Path: "/real", Kind: KindConda, Prefix: "/real", Executable: "/real/bin/python3"}}
+	want := []Environment{
+		{Name: "real", Path: "/real", Kind: KindConda, Prefix: "/real"},
+	}
 	if !reflect.DeepEqual(report.Environments, want) {
 		t.Fatalf("\nenvironments:\n%s\nwant:\n%s", toJSON(report.Environments), toJSON(want))
 	}
@@ -167,7 +169,9 @@ func TestFindImagePOSIXPaths(t *testing.T) {
 	})
 	img := &image.Image{Layers: []*image.Layer{{SquashedTree: tree}}, FileCatalog: catalog}
 	report, err := FindImage(context.Background(), img, false)
-	want := []Environment{{Name: `odd\name`, Path: `/odd\name`, Kind: KindConda, Prefix: `/odd\name`, Executable: `/odd\name/bin/python3`}}
+	want := []Environment{
+		{Name: `odd\name`, Path: `/odd\name`, Kind: KindConda, Prefix: `/odd\name`},
+	}
 	if err != nil || !reflect.DeepEqual(report.Environments, want) || len(report.Issues) != 0 {
 		t.Fatalf("\nreport:\n%s\nerror = %v\nwant:\n%+s", toJSON(report), err, toJSON(want))
 	}

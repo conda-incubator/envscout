@@ -50,7 +50,7 @@ func TestImageFindAndScan(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.SchemaVersion != 1 || report.Scope != "squashed" || report.Source != "oci-archive" || len(report.Environments) != 2 || report.Environments[0].Path != filepath.Clean("/opt/conda") || report.Environments[0].Revision == nil || *report.Environments[0].Revision != 1 {
+	if report.SchemaVersion != 1 || report.Scope != "squashed" || report.Source != "oci-archive" || len(report.Environments) != 2 || report.Environments[0].Path != "/opt/conda" || report.Environments[0].Revision == nil || *report.Environments[0].Revision != 1 {
 		t.Fatalf("incorrect final filesystem report: %s", output.String())
 	}
 	if report.Image.ManifestDigest == "" || report.Image.Input != archive {

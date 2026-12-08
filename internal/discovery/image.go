@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"path/filepath"
 	"sort"
 
 	"github.com/anchore/stereoscope/pkg/file"
@@ -107,12 +106,13 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 		// like we do elsewhere.
 		// XXX Accommodate image-based envs with EnvMarker.
 		env := Environment{
-			Path:       prefixPath,
-			Kind:       KindConda,
-			Name:       path.Base(prefixPath),
-			Revision:   revision,
-			Prefix:     prefixPath,
-			Executable: filepath.ToSlash(getVenvExe(prefixPath, "")),
+			Path:     prefixPath,
+			Kind:     KindConda,
+			Name:     path.Base(prefixPath),
+			Revision: revision,
+			Prefix:   prefixPath,
+			// We leave env.Executable blank to avoid any confusion
+			// and to avoid getting path/filepath involved.
 			// For now, we don't bother trying to figure out
 			// env.Version or env.Base.
 		}
