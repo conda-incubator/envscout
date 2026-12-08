@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"sort"
 
 	"github.com/anchore/stereoscope/pkg/file"
@@ -99,9 +100,22 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 			}
 			revision = rev
 		}
-		marker := newCondaMeta(metaPath, revision, nil)
-		env, envIssues := marker.resolveEnv(nil)
-		report.Issues = append(report.Issues, envIssues...)
+		// Image-based envs are a bit different from fs-based ones,
+		// particularly in the use of path.* instead of filepath.*.
+		// Because of that, we create the Environment value here
+		// directly rather than going through an EnvMarker
+		// like we do elsewhere.
+		// XXX Accommodate image-based envs with EnvMarker.
+		env := Environment{
+			Path:       prefixPath,
+			Kind:       KindConda,
+			Name:       path.Base(prefixPath),
+			Revision:   revision,
+			Prefix:     prefixPath,
+			Executable: filepath.ToSlash(getVenvExe(prefixPath, "")),
+			// For now, we don't bother trying to figure out
+			// env.Version or env.Base.
+		}
 		report.Environments = append(report.Environments, env)
 	}
 	return report, ctx.Err()

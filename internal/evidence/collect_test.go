@@ -146,7 +146,7 @@ func TestCollectOCIPartialEvidenceIsPreserved(t *testing.T) {
 	}
 	target := snapshot.Targets[0]
 	if len(target.Prefixes) != 1 || len(target.Archives) != 1 || target.Kind != "oci-archive" || !strings.HasPrefix(target.ID, "oci:") {
-		t.Fatalf("positive evidence lost: %+v", target)
+		t.Fatalf("positive evidence lost:\n%s", toJSON(target))
 	}
 	if target.Coverage["final-cache"] != Partial || target.Coverage["prefixes"] != Complete {
 		t.Fatalf("coverage = %+v", target.Coverage)
