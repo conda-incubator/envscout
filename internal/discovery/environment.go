@@ -364,7 +364,7 @@ func (m EnvMarker) resolveTimestamps(scope *os.Root, stat *os.FileInfo) (created
 	modified, modifiedIssues := m.resolveModified(scope, stat)
 	issues = append(issues, modifiedIssues...)
 
-	return
+	return created, modified, issues
 }
 
 // resolveCreated returns the timestamp, if possible.
