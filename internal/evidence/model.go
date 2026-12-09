@@ -64,9 +64,9 @@ type Artifact struct {
 // Prefix holds observed environment metadata and any collected conda records.
 type Prefix struct {
 	Kind     discovery.EnvKind `json:"kind,omitempty"`
-	Path     string `json:"path"`
-	Revision *int   `json:"revision"`
-	Tooling  bool   `json:"tooling"`
+	Path     string            `json:"path"`
+	Revision *int              `json:"revision"`
+	Tooling  bool              `json:"tooling"`
 	// CondaBase identifies a conda installation root from local installer metadata.
 	CondaBase bool `json:"-"`
 	// Records retain canonical metadata and its source path, never inferred packages.
