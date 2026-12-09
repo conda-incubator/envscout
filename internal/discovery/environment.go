@@ -224,7 +224,7 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 	}
 
 	// Set the base.
-	baseExe, version, baseIssues := m.resolveBase(scope)
+	baseExe, version, baseIssues := m.resolveBase(scope, execPython)
 	issues = append(issues, baseIssues...)
 	env.Base = baseExe
 
@@ -257,7 +257,7 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 }
 
 // resolveBase figured out the base env python executable and version, where possible.
-func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, issues []Issue) {
+func (m EnvMarker) resolveBase(scope *os.Root, execPython bool) (baseExe string, version string, issues []Issue) {
 	envExe := ""
 	switch m.Kind {
 	case MarkerKindUnknown:
@@ -288,7 +288,7 @@ func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, 
 	}
 
 	if baseExe == "" && envExe != "" {
-		identified, baseVersion, err := identifyBase(envExe)
+		identified, baseVersion, err := identifyBase(envExe, execPython)
 		if err != nil {
 			issues = append(issues, issueFromError(envExe, err))
 		} else {
@@ -673,7 +673,24 @@ func getVersionFromCommonFiles(scope *os.Root, name string, kind EnvKind) (versi
 
 // identifyBase runs the given python executable and returns its version
 // and base env executable.
-func identifyBase(exe string) (baseExe string, version string, err error) {
+func identifyBase(exe string, execPython bool) (baseExe string, version string, err error) {
+	if exe == "" {
+		// XXX Fail?
+		return "", "", nil
+	}
+	if execPython {
+		baseExe, version, err = getBaseFromCLI(exe)
+		if err == nil {
+			return
+		}
+	}
+	// XXX Figure it out some other way?
+	return "", "", nil
+}
+
+// getBaseFromCLI runs the given python executable and returns its version
+// and base env executable.
+func getBaseFromCLI(exe string) (baseExe string, version string, err error) {
 	if exe == "" {
 		// XXX Fail?
 		return "", "", nil
