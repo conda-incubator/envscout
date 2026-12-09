@@ -548,16 +548,8 @@ func getVersionExeName(version string, implLower string, abi string) string {
 func extractVersionExeName(filename string) string {
 	re := regexp.MustCompile(`^[a-z]+\d+\.\d+`)
 	dir, name := filepath.Split(filename)
-	if strings.HasSuffix(name, ".exe") {
-		name = name[:len(name)-4]
-	}
-	for {
-		if name == "" {
-			break
-		}
-		if re.MatchString(name) {
-			break
-		}
+	name = strings.TrimSuffix(name, ".exe")
+	for name != "" && !re.MatchString(name) {
 		dir, name = filepath.Split(dir)
 	}
 	return name
