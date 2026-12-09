@@ -68,21 +68,21 @@ func TestFindCreatedSurvivesInstall(t *testing.T) {
 func TestFindVenvModifiedFollowsSitePackages(t *testing.T) {
 	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
 	installed := time.Date(2021, 6, 7, 8, 9, 10, 0, time.UTC)
-	for _, site := range []string{"lib/python3.12/site-packages", "Lib/site-packages"} {
-		t.Run(site, func(t *testing.T) {
-			root := t.TempDir()
-			venv := filepath.Join(root, "v")
-			writeVenvCfg(t, venv, "home = /x\n")
-			sitePath := filepath.Join(venv, filepath.FromSlash(site))
-			writeFile(t, filepath.Join(sitePath, "demo-1.dist-info", "METADATA"), "Name: demo\nVersion: 1\n")
-			for path, mtime := range map[string]time.Time{filepath.Join(venv, pyvenvMarker): old, sitePath: installed} {
-				if err := os.Chtimes(path, mtime, mtime); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if got := findOnly(t, root).Modified; !got.Equal(installed) {
-				t.Fatalf("modified = %v, want site-packages time %v", got, installed)
-			}
-		})
+	site := "lib/python3.12/site-packages"
+	if runtime.GOOS == "windows" {
+		site = "Lib/site-packages"
+	}
+	root := t.TempDir()
+	venv := filepath.Join(root, "v")
+	writeVenvCfg(t, venv, "home = /x\n")
+	sitePath := filepath.Join(venv, filepath.FromSlash(site))
+	writeFile(t, filepath.Join(sitePath, "demo-1.dist-info", "METADATA"), "Name: demo\nVersion: 1\n")
+	for path, mtime := range map[string]time.Time{filepath.Join(venv, pyvenvMarker): old, sitePath: installed} {
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := findOnly(t, root).Modified; !got.Equal(installed) {
+		t.Fatalf("modified = %v, want site-packages time %v", got, installed)
 	}
 }

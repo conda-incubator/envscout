@@ -173,10 +173,12 @@ func (m EnvMarker) getExecutable(version string) string {
 		return m.Path
 	case MarkerKindCondaMeta:
 		prefix := m.getPrefix()
-		return getVenvExe(prefix, version)
+		name := getVersionExeName(version, "", "")
+		return getVirtualExe(prefix, name)
 	case MarkerKindVenvCfg:
 		prefix := m.getPrefix()
-		return getVenvExe(prefix, version)
+		name := getVersionExeName(version, "", "")
+		return getVirtualExe(prefix, name)
 	default:
 		panic("not reachable")
 	}
@@ -209,22 +211,38 @@ func (m EnvMarker) asEnv() Environment {
 
 // resolveEnv returns the corresponding environment, with all info filled in.
 func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
+	// We assume m.Path is normalized.
+	env = m.asEnv()
+
+	if scope == nil {
+		opened, err := os.OpenRoot(env.Prefix)
+		if err == nil {
+			defer func() { _ = opened.Close() }()
+			scope = opened
+		}
+	}
+
+	// Set the base.
 	baseExe, version, baseIssues := m.resolveBase(scope)
 	issues = append(issues, baseIssues...)
+	env.Base = baseExe
 
+	// Set the version.
 	if version == "" {
 		resolvedVersion, versionIssues := m.resolveVersion(nil)
 		issues = append(issues, versionIssues...)
 		version = resolvedVersion
 	}
-
-	// We assume m.Path is normalized.
-	env = m.asEnv()
 	env.Version = version
-	env.Base = baseExe
 
 	// Update the executable relative to the version.
 	env.Executable = m.getExecutable(version)
+
+	// Set the site-packages.
+	found := findSitePackages(scope, version, env.Kind)
+	if len(found) > 0 {
+		env.SitePackages = found[0]
+	}
 
 	// Fill in missing timestamps.
 	created, modified, tsIssues := m.resolveTimestamps(scope, nil)
@@ -260,7 +278,7 @@ func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, 
 		}
 		if baseExe == "" {
 			// We'll call identifyBase() later.
-			envExe = getVenvExe(m.getPrefix(), version)
+			envExe = m.getExecutable(version)
 		}
 	default:
 		panic("not reachable")
@@ -356,7 +374,7 @@ func (m EnvMarker) resolveModified(scope *os.Root, stat *os.FileInfo) (modified 
 			modified = statVal.ModTime()
 		}
 		if m.Kind == MarkerKindVenvCfg {
-			modified = siteModified(scope, modified)
+			modified = siteModified(scope, modified, m.Kind.AsEnvKind())
 		}
 	}
 	return
@@ -414,16 +432,17 @@ func (k EnvKind) IsGlobal() bool {
 // from JSON output.
 // XXX Rename Revision to CondaRevision?
 type Environment struct {
-	Path       string    `json:"path"`
-	Kind       EnvKind   `json:"kind"`
-	Name       string    `json:"name,omitempty"`
-	Revision   *int      `json:"revision,omitzero"`
-	Version    string    `json:"version,omitempty"`
-	Prefix     string    `json:"prefix,omitempty"`
-	Executable string    `json:"executable,omitempty"`
-	Base       string    `json:"base,omitempty"`
-	Created    time.Time `json:"created,omitzero"`
-	Modified   time.Time `json:"modified,omitzero"`
+	Path         string    `json:"path"`
+	Kind         EnvKind   `json:"kind"`
+	Name         string    `json:"name,omitempty"`
+	Revision     *int      `json:"revision,omitzero"`
+	Version      string    `json:"version,omitempty"`
+	Prefix       string    `json:"prefix,omitempty"`
+	Executable   string    `json:"executable,omitempty"`
+	SitePackages string    `json:"sitePackages,omitempty"`
+	Base         string    `json:"base,omitempty"`
+	Created      time.Time `json:"created,omitzero"`
+	Modified     time.Time `json:"modified,omitzero"`
 }
 
 // getGlobalPrefix infers the env prefix for the given python executable.
@@ -443,11 +462,10 @@ func getGlobalPrefix(exe string) string {
 }
 
 // getGlobalExe infers the python executable for the given env prefix.
-func getGlobalExe(prefix string, version string) string {
+func getGlobalExe(prefix string, name string) string {
 	if prefix == "" {
 		return ""
 	}
-	name := getVersionExeName(version)
 	if runtime.GOOS == "windows" {
 		return filepath.Join(prefix, fmt.Sprintf("%s.exe", name))
 	} else {
@@ -455,12 +473,11 @@ func getGlobalExe(prefix string, version string) string {
 	}
 }
 
-// getVenvExe infers the python executable for the given env prefix.
-func getVenvExe(prefix string, version string) string {
+// getVirtualExe infers the python executable for the given env prefix.
+func getVirtualExe(prefix string, name string) string {
 	if prefix == "" {
 		return ""
 	}
-	name := getVersionExeName(version)
 	if runtime.GOOS == "windows" {
 		return filepath.Join(prefix, "Scripts", fmt.Sprintf("%s.exe", name))
 	} else {
@@ -468,30 +485,112 @@ func getVenvExe(prefix string, version string) string {
 	}
 }
 
-// getVersionExeName returns the version-specific name for a python executable.
-func getVersionExeName(version string) string {
-	if version == "" {
-		return "python3"
+// getSitePackages infers the environment's site-packages directory.
+func getSitePackages(prefix string, version string) string {
+	// This is based on the stdlib sysconfig module
+	// (purelib/platlib for posix_prefix, nt, posix_venv, and nt_venv).
+	var relFile string
+	if runtime.GOOS == "windows" {
+		relFile = filepath.Join("Lib", "site-packages")
+	} else if version == "" {
+		return ""
+	} else {
+		name := getVersionExeName(version, "", "")
+		// XXX What about possibly "lib64"?
+		relFile = filepath.Join("lib", name, "site-packages")
 	}
-	match := regexp.MustCompile(`^(?:python)?(\d+)\.(\d+)`).FindStringSubmatch(version)
-	major, minor := match[1], match[2]
-	return fmt.Sprintf("python%s.%s", major, minor)
+	if prefix == "" {
+		return relFile
+	}
+	return filepath.Join(prefix, relFile)
 }
 
-// venvSitePackages matches a venv's site-packages directories on POSIX and Windows.
-var sitePackages = []string{"lib/python*/site-packages", "lib64/python*/site-packages", "Lib/site-packages"}
+// getVersionExeName returns the version-specific name for a python executable.
+func getVersionExeName(version string, implLower string, abi string) string {
+	if implLower == "" || implLower == "cpython" {
+		implLower = "python"
+	}
+	versionShort := "3"
+	if version != "" {
+		match := regexp.MustCompile(`^(\d+)\.(\d+)`).FindStringSubmatch(version)
+		major, minor := match[1], match[2]
+		versionShort = fmt.Sprintf("%s.%s", major, minor)
+	}
+	return fmt.Sprintf("%s%s%s", implLower, versionShort, abi)
+}
+
+// extractVersionExeName returns the version-specific name from a python executable.
+func extractVersionExeName(filename string) string {
+	re := regexp.MustCompile(`^[a-z]+\d+\.\d+`)
+	dir, name := filepath.Split(filename)
+	if strings.HasSuffix(name, ".exe") {
+		name = name[:len(name)-4]
+	}
+	for {
+		if name == "" {
+			break
+		}
+		if re.MatchString(name) {
+			break
+		}
+		dir, name = filepath.Split(dir)
+	}
+	return name
+}
+
+// findSitePackages returns the on-disk site-packages directories for the environment.
+func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []string) {
+	site := getSitePackages("", version)
+	if site != "" {
+		found, _ := fs.Glob(scope.FS(), site)
+		siteDirs = append(siteDirs, found...)
+	}
+	if len(siteDirs) == 0 {
+		if kind == KindSystem {
+			// The directory is necessarily version-specific.
+			return
+		}
+		// Fall back to matching any version.
+		for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
+			found, _ := fs.Glob(scope.FS(), relfile)
+			// There should be at most one match.
+			siteDirs = append(siteDirs, found...)
+		}
+	}
+	if len(siteDirs) > 0 {
+		if kind == KindSystem && runtime.GOOS == "linux" {
+			// Linux distros may also have one or more dist-packages dirs.
+			var name string
+			for _, found := range siteDirs {
+				name = extractVersionExeName(found)
+				if name != "" {
+					break
+				}
+			}
+			if name == "" && version != "" {
+				name = getVersionExeName(version, "", "")
+			}
+			if name != "" {
+				relfile := filepath.Join("/usr/local/lib", name, "dist-packages")
+				found, _ := fs.Glob(scope.FS(), relfile)
+				siteDirs = append(siteDirs, found...)
+			}
+			// XXX Include the shared dist-packages?
+			//found, _ := fs.Glob(scope.FS(), "/usr/lib/python3/dist-packages")
+			//siteDirs = append(siteDirs, found...)
+		}
+	}
+	return
+}
 
 // siteModified returns the latest modification time of the env's
 // site-packages directories. A directory's time changes whenever an entry
 // is added or removed, so installing, upgrading or removing a package
 // updates it. Unreadable locations are skipped.
-func siteModified(scope *os.Root, modified time.Time) time.Time {
-	for _, pattern := range sitePackages {
-		sites, _ := fs.Glob(scope.FS(), pattern)
-		for _, site := range sites {
-			if info, err := fs.Stat(scope.FS(), site); err == nil && info.ModTime().After(modified) {
-				modified = info.ModTime()
-			}
+func siteModified(scope *os.Root, modified time.Time, kind EnvKind) time.Time {
+	for _, site := range findSitePackages(scope, "", kind) {
+		if info, err := fs.Stat(scope.FS(), site); err == nil && info.ModTime().After(modified) {
+			modified = info.ModTime()
 		}
 	}
 	return modified
@@ -561,7 +660,11 @@ func identifyBase(exe string) (baseExe string, version string, err error) {
 	}
 	basePrefix, versionStr := parts[0], parts[1]
 	version = strings.Fields(versionStr)[0]
-	return getGlobalExe(basePrefix, version), version, nil
+	name := extractVersionExeName(exe)
+	if name == "" && version != "" {
+		name = getVersionExeName(version, "", "")
+	}
+	return getGlobalExe(basePrefix, name), version, nil
 }
 
 // readVenvCfg reads the given pyvenv.cfg file and returns the contained
@@ -612,7 +715,8 @@ func readVenvCfg(scope *os.Root, filename string) (baseExe string, version strin
 		binDir := cfg["home"]
 		basePrefix := filepath.Dir(binDir)
 		if basePrefix != "" {
-			baseExe = getGlobalExe(basePrefix, version)
+			name := getVersionExeName(version, "", "")
+			baseExe = getGlobalExe(basePrefix, name)
 		}
 	}
 	// XXX Normalize baseExe?
