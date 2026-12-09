@@ -1,11 +1,11 @@
-Lint | profile local | ruleset 6
+Lint | profile local | ruleset 7
 Target: file:///golden/local/env (1 prefixes)
 ENV001 info file:///golden/local/env
-  Found: `/golden/local/env` has 13 recorded conda transactions (revision 12; review threshold 10). Repeated changes make the original dependency choices harder to review.
+  Found: `/golden/local/env` has 2 recorded conda transactions (revision 1; review threshold 1). Without a lockfile, recreating an environment from `environment.yml` or repeating manual `conda install` commands can select different package versions or builds. History does not show whether a lockfile was used.
   Evidence: /golden/local/env
-  Next: Export the prefix with `conda env export --prefix PATH --from-history`, review the requested dependencies, and create a fresh environment from that specification.
+  Next: Recreate the environment in a fresh prefix instead of updating it in place. Use a reviewed environment spec or, to pin the exact packages, a committed lockfile. Install from a lockfile with `conda-lock install`, `conda create --file LOCKFILE` with the `conda-lockfiles` plugin, or `pixi install --locked` with `pixi.lock`. If you need a starting manifest, review the output of `conda env export --prefix PATH --from-history`.
 ENV002 info file:///golden/local/env
-  Found: No pixi.lock, conda-lock.yml, conda-lock.yaml, uv.lock, poetry.lock or Pipfile.lock was found in project root `/golden/local/project`. A resolved lock records dependency choices that a manifest alone leaves open.
+  Found: No recognized lockfile found in project root `/golden/local/project`. A lockfile records the resolved dependencies so a rebuild can reuse the same package versions.
   Evidence: /golden/local/project
-  Next: In `/golden/local/project`, run `pixi lock`, `conda-lock lock`, or the locking command for the project's package manager.
+  Next: In `/golden/local/project`, run `pixi lock`, `conda-lock lock`, or your package manager's lock command. To lock a tested conda environment, use `conda export --prefix PREFIX --format conda-lock-v1 --file conda-lock.yml` with `conda-lockfiles`.
 Summary: completed; 1 targets; 2 findings; 0 unknown

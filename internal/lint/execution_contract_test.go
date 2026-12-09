@@ -21,9 +21,9 @@ func TestExecutionContractPolicyIdentity(t *testing.T) {
 		policy Policy
 		digest string
 	}{
-		{"default local", enginePolicy(t, "dir", "local"), "sha256:105b130e5760bbef470361d399e1820e3ecc5f814ecbab723abf3564d3995e54"},
-		{"default runtime", enginePolicy(t, "oci-archive", "container-runtime"), "sha256:007d2b96d96daeb10416ebea1567459999e87008c12a4b4114fde07495c20a64"},
-		{"configured", configured, "sha256:8601dcca9b9d93a7b636ed749312243db0afaaed965a607925cf9dce17feffba"},
+		{"default local", enginePolicy(t, "dir", "local"), "sha256:fa25c61fd5f2545d5b4f9eeaa6cfc1924ffd9e9bd97e5ec60dcfac71ed9a2c91"},
+		{"default runtime", enginePolicy(t, "oci-archive", "container-runtime"), "sha256:2d74dacab8962342cd4e3b4df85a752144f75a56e69995aad20270f5c4756972"},
+		{"configured", configured, "sha256:5abcdedc9bc1127d5c9dfb90dc61ec98cc846d02e47ec0f297a595dd0dc7d2ad"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			report := Evaluate(evidence.Snapshot{Started: engineNow}, test.policy, engineNow)

@@ -25,6 +25,7 @@ type HintSummary struct {
 	Skipped int    `json:"skipped"`
 }
 
+// Discovery modes distinguish explicit roots, known-location hints and image searches.
 const (
 	ModeRoots          = "roots"
 	ModeKnownLocations = "known-locations"

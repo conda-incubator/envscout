@@ -6,6 +6,9 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -20,74 +23,36 @@ jobs:
           - os: ubuntu-latest
             goos: linux
             goarch: amd64
-            binary: envscout
-            rust-target: ""
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
           - os: macos-latest
             goos: darwin
             goarch: arm64
-            binary: envscout
-            rust-target: ""
           - os: windows-latest
             goos: windows
             goarch: amd64
-            binary: envscout.exe
-            # MinGW-w64 GNU target: cgo needs GNU-compatible objects, so the
-            # MSVC native archive cannot be linked by Go.
-            rust-target: x86_64-pc-windows-gnu
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
     runs-on: ${{ matrix.os }}
+    env:
+      PLATFORM: ${{ matrix.goos }}-${{ matrix.goarch }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-go@v7.1.0
+      - uses: ./.github/actions/build
+        id: build
         with:
-          go-version-file: go.mod
-          cache: true
-      - name: Locate pinned go-rattler Cargo workspace
-        id: rattler
-        shell: bash
-        run: |
-          go mod download github.com/conda-incubator/go-rattler
-          source_dir="$(go list -m -f '{{.Dir}}' github.com/conda-incubator/go-rattler)"
-          test -n "$source_dir"
-          echo "workspace=$source_dir/internal/native" >> "$GITHUB_OUTPUT"
-      - name: Set up MinGW-w64 toolchain (Windows)
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          install: >-
-            mingw-w64-x86_64-gcc
-            make
-          # Keep the MSYS2 MINGW64 bin directory on PATH so Go cgo and
-          # Rust both find gcc/ld for the x86_64-pc-windows-gnu target.
-          path-type: inherit
-      - uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
-        with:
-          toolchain: stable
-          target: ${{ matrix.rust-target }}
-          cache: true
-          cache-workspaces: ${{ steps.rattler.outputs.workspace }}
-          # Build artifacts live outside the read-only Go module source.
-          cache-targets: false
-          cache-directories: .go-rattler-native
-          cache-key: ${{ matrix.goos }}-${{ matrix.goarch }}-${{ matrix.rust-target }}-${{ hashFiles('go.sum') }}
-      - name: Build and test with native go-rattler
-        if: runner.os != 'Windows'
-        shell: bash
-        run: make test vet lint-demo build
-      - name: Build and test with native go-rattler (Windows GNU)
-        if: runner.os == 'Windows'
-        shell: msys2 {0}
-        env:
-          CARGO_BUILD_TARGET: ${{ matrix.rust-target }}
-          CC: gcc
-          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: gcc
-        run: make test vet build
-        # One make invocation runs the shared `native` prerequisite once
-        # before test, vet, and build.
+          platform: ${{ env.PLATFORM }}
       - name: Upload CLI binary
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: envscout-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: ${{ matrix.binary }}
+          name: envscout-${{ env.PLATFORM }}
+          path: ${{ steps.build.outputs.binary }}
+          if-no-files-found: error
+      - name: Upload CLI SBOM
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.build.outputs.sbom }}
+          path: ${{ steps.build.outputs.sbom }}
           if-no-files-found: error

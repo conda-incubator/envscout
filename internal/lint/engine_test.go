@@ -64,7 +64,7 @@ func TestReportAndPolicyVersions(t *testing.T) {
 	if report.SchemaVersion != SchemaVersion || report.RulesetVersion != RulesetVersion {
 		t.Fatalf("report versions = %d/%q, want %d/%q", report.SchemaVersion, report.RulesetVersion, SchemaVersion, RulesetVersion)
 	}
-	if SchemaVersion != 4 || ConfigVersion != 1 || RulesetVersion != "6" || ProfileVersion != "3" {
+	if SchemaVersion != 4 || ConfigVersion != 1 || RulesetVersion != "7" || ProfileVersion != "3" {
 		t.Fatal("wire version constants changed")
 	}
 }
@@ -312,8 +312,8 @@ func TestRevisionBoundariesAndUnknown(t *testing.T) {
 		revision *int
 		status   Status
 	}{
-		{"zero", engineInt(0), Pass}, {"below", engineInt(9), Pass},
-		{"boundary", engineInt(10), FindingStatus}, {"above", engineInt(12), FindingStatus},
+		{"initial transaction", engineInt(0), Pass},
+		{"boundary", engineInt(1), FindingStatus}, {"above", engineInt(12), FindingStatus},
 		{"missing", nil, Unknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

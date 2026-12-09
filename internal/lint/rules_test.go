@@ -2,6 +2,7 @@ package lint
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -72,16 +73,16 @@ func TestRegistryInvariants(t *testing.T) {
 	if len(seen) != len(registry) {
 		t.Fatalf("ListRules returned %d rules for %d registry entries", len(seen), len(registry))
 	}
-	if len(seen) != 19 || available != 18 {
-		t.Fatalf("Phase4 registry has %d total/%d available rules, want 19/18", len(seen), available)
+	if len(seen) != 20 || available != 19 {
+		t.Fatalf("registry has %d total/%d available rules, want 20/19", len(seen), available)
 	}
 	for _, group := range []struct {
 		prefix string
 		count  int
-	}{{"ENV", 13}, {"IMG", 6}} {
+	}{{"ENV", 14}, {"IMG", 6}} {
 		for i := 1; i <= group.count; i++ {
 			if !seen[fmt.Sprintf("%s%03d", group.prefix, i)] {
-				t.Errorf("missing contiguous Phase4 rule %s%03d", group.prefix, i)
+				t.Errorf("missing contiguous rule %s%03d", group.prefix, i)
 			}
 		}
 	}
@@ -89,6 +90,33 @@ func TestRegistryInvariants(t *testing.T) {
 		if _, ok := LookupRule(id); ok {
 			t.Errorf("legacy or removed rule %s must not be registered", id)
 		}
+	}
+}
+
+func TestReadmeRuleTableMatchesRegistry(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, ok := strings.Cut(strings.ReplaceAll(string(readme), "\r\n", "\n"), "<!-- lint-rules:start -->\n")
+	if !ok {
+		t.Fatal("README is missing the lint rule table")
+	}
+	table, _, ok = strings.Cut(table, "<!-- lint-rules:end -->")
+	if !ok {
+		t.Fatal("README is missing the end of the lint rule table")
+	}
+	var want strings.Builder
+	want.WriteString("| ID | Rule | Sources | Status |\n|---|---|---|---|\n")
+	for _, rule := range ListRules() {
+		status := "Available"
+		if !rule.Available {
+			status = "Unavailable"
+		}
+		fmt.Fprintf(&want, "| `%s` | %s | `%s` | %s |\n", rule.ID, rule.Name, strings.Join(rule.TargetKinds, "`, `"), status)
+	}
+	if table != want.String() {
+		t.Fatalf("README rule table differs from the registry; replace the marked table with:\n%s", want.String())
 	}
 }
 
@@ -130,19 +158,25 @@ func TestSupportsRevisionThresholdOnlyENV001(t *testing.T) {
 
 func TestENV001ThresholdDefaultAndOverride(t *testing.T) {
 	rule := mustRule(t, "ENV001")
-	if d := rule.Defaults["local"]; d.RevisionThreshold == nil || *d.RevisionThreshold != 10 {
-		t.Fatalf("ENV001 default threshold = %+v, want 10", d.RevisionThreshold)
+	for _, profile := range []string{"local", "container-development"} {
+		if d := rule.Defaults[profile]; d.RevisionThreshold == nil || *d.RevisionThreshold != 1 {
+			t.Fatalf("ENV001/%s default threshold = %+v, want 1", profile, d.RevisionThreshold)
+		}
 	}
 	target := completeTarget("dir")
-	target.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(12)}}
+	target.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(1)}}
 	policy := testPolicy(t, "ENV001", "local")
 	outcome, findings := executionFromPolicy(policy).evaluateRule(target, rule)
-	if len(findings) != 1 || findings[0].Evidence.RevisionThreshold == nil || *findings[0].Evidence.RevisionThreshold != 10 {
-		t.Fatalf("default threshold 10: findings=%+v outcome=%+v", findings, outcome)
+	if len(findings) != 1 || findings[0].Evidence.RevisionThreshold == nil || *findings[0].Evidence.RevisionThreshold != 1 {
+		t.Fatalf("default threshold 1: findings=%+v outcome=%+v", findings, outcome)
 	}
 	policy.Rules["ENV001"] = RuleOptions{Enabled: policy.Rules["ENV001"].Enabled, Severity: Info, RevisionThreshold: intPtr(12)}
+	if outcome, findings := executionFromPolicy(policy).evaluateRule(target, rule); outcome.Status != Pass || len(findings) != 0 {
+		t.Fatalf("revision 1 below override threshold: findings=%+v outcome=%+v", findings, outcome)
+	}
+	target.Prefixes[0].Revision = intPtr(12)
 	_, findings = executionFromPolicy(policy).evaluateRule(target, rule)
-	if len(findings) != 1 || *findings[0].Evidence.RevisionThreshold != 12 {
+	if len(findings) != 1 || findings[0].Evidence.RevisionThreshold == nil || *findings[0].Evidence.RevisionThreshold != 12 {
 		t.Fatalf("override threshold 12: findings=%+v", findings)
 	}
 }
@@ -161,13 +195,13 @@ func TestENV001PositiveNegativeUnknown(t *testing.T) {
 	policy := testPolicy(t, "ENV001", "local")
 
 	positive := completeTarget("dir")
-	positive.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(10)}}
+	positive.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(1)}}
 	if outcome, findings := executionFromPolicy(policy).evaluateRule(positive, rule); outcome.Status != FindingStatus || len(findings) != 1 {
 		t.Fatalf("positive: status=%s findings=%d", outcome.Status, len(findings))
 	}
 
 	negative := completeTarget("dir")
-	negative.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(9)}}
+	negative.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(0)}}
 	if outcome, findings := executionFromPolicy(policy).evaluateRule(negative, rule); outcome.Status != Pass || len(findings) != 0 {
 		t.Fatalf("negative: status=%s findings=%d", outcome.Status, len(findings))
 	}
@@ -184,23 +218,33 @@ func TestENV001PositiveNegativeUnknown(t *testing.T) {
 	}
 }
 
+func TestENV001SkipsOnlyRecognizedBase(t *testing.T) {
+	rule := mustRule(t, "ENV001")
+	policy := testPolicy(t, rule.ID, "local")
+	target := completeTarget("dir")
+	target.Prefixes = []evidence.Prefix{{Path: "/installer", Revision: intPtr(2), CondaBase: true}}
+	if outcome, findings := executionFromPolicy(policy).evaluateRule(target, rule); outcome.Status != NotApplicable || outcome.SubjectCount != 0 || len(findings) != 0 {
+		t.Fatalf("recognized base should not be checked: %+v %+v", outcome, findings)
+	}
+	target.Prefixes[0].Revision = nil
+	target.Prefixes = append(target.Prefixes, evidence.Prefix{Path: "/installer/envs/base", Revision: intPtr(1), Tooling: true})
+	outcome, findings := executionFromPolicy(policy).evaluateRule(target, rule)
+	if outcome.Status != FindingStatus || outcome.SubjectCount != 1 || len(findings) != 1 || !slices.Equal(findings[0].Evidence.Paths, []string{"/installer/envs/base"}) {
+		t.Fatalf("ordinary environment should still be checked: %+v %+v", outcome, findings)
+	}
+}
+
 func TestPhase4HistoryTransactionCountKeepsRevisionThreshold(t *testing.T) {
 	rule := mustRule(t, "ENV001")
 	policy := testPolicy(t, rule.ID, "local")
 	if !strings.Contains(strings.Join(rule.Exceptions, " "), "does not prove drift") {
 		t.Error("catalogue must distinguish transaction history from proven drift")
 	}
-	for _, revision := range []int{9, 10, 13} {
+	for _, revision := range []int{1, 13} {
 		t.Run(fmt.Sprint(revision), func(t *testing.T) {
 			target := completeTarget("dir")
 			target.Prefixes = []evidence.Prefix{{Path: "/env", Revision: intPtr(revision)}}
 			outcome, findings := executionFromPolicy(policy).evaluateRule(target, rule)
-			if revision < 10 {
-				if outcome.Status != Pass || len(findings) != 0 {
-					t.Fatalf("revision below threshold became a finding: %+v %+v", outcome, findings)
-				}
-				return
-			}
 			if outcome.Status != FindingStatus || len(findings) != 1 {
 				t.Fatalf("revision at or above threshold: %+v %+v", outcome, findings)
 			}
@@ -209,7 +253,7 @@ func TestPhase4HistoryTransactionCountKeepsRevisionThreshold(t *testing.T) {
 			if !strings.Contains(finding.Message, "/env") || !strings.Contains(finding.Message, count) {
 				t.Errorf("zero-based revision %d must display transactions and path: %q", revision, finding.Message)
 			}
-			if finding.Evidence.Revision == nil || *finding.Evidence.Revision != revision || finding.Evidence.RevisionThreshold == nil || *finding.Evidence.RevisionThreshold != 10 {
+			if finding.Evidence.Revision == nil || *finding.Evidence.Revision != revision || finding.Evidence.RevisionThreshold == nil || *finding.Evidence.RevisionThreshold != 1 {
 				t.Errorf("display count changed revision evidence: %+v", finding.Evidence)
 			}
 			for _, guarantee := range []string{"environments drift", "environment drifted", "has drifted", "guarantees", "rebuild identically"} {

@@ -7,7 +7,7 @@
 
 See [Architecture](docs/architecture.md) for components, source boundaries and command workflows.
 
-Building requires Go 1.26.8+, Rust/Cargo, Make, and a C compiler.
+Building requires Go 1.27.3+, Rust/Cargo, Make, and a C compiler.
 
 ```sh
 make build
@@ -61,6 +61,66 @@ Use `--format json` for CI. Lint writes no SBOMs. Lint exit codes are 0 (below t
 Run `make example-lint` for the container demo; Docker Buildx and network access are required. A lint failure is expected. `make lint-demo` runs offline fixtures without Docker.
 
 Only scan trusted image archives; envscout is not a sandbox. Windows output inherits filesystem ACLs, so choose a restricted location for sensitive reports.
+
+## Lint rules
+
+Availability does not mean a rule is enabled in every profile or has complete
+evidence for every target. Run `./envscout lint --list-rules` for profile defaults,
+recommendations and known limitations; add `--format json` for machine-readable
+metadata. `ENV011` is a design entry and is not evaluated.
+
+Use `./envscout lint --rule ENV014 PATH` to check whether a conda environment
+records `openssl` below 3.5.0. This opt-in rule checks package versions, not
+the library an application loads or the TLS key exchange it negotiates.
+
+<!-- lint-rules:start -->
+| ID | Rule | Sources | Status |
+|---|---|---|---|
+| `ENV001` | High conda transaction count | `dir`, `oci-archive` | Available |
+| `ENV002` | No recognized project lockfile | `dir` | Available |
+| `ENV003` | Python packages with no recorded conda owner | `dir` | Available |
+| `ENV004` | Conflicting Python package versions in metadata | `dir` | Available |
+| `ENV005` | Extra packages in the tooling environment | `dir` | Available |
+| `ENV006` | Duplicate conda package sets | `dir` | Available |
+| `ENV007` | Defaults and conda-forge mixed | `dir` | Available |
+| `ENV008` | Host package cache content | `dir` | Available |
+| `ENV009` | Python version is past upstream end-of-life | `dir` | Available |
+| `ENV010` | Installed conda metadata differs from pixi.lock | `dir` | Available |
+| `ENV011` | pixi.lock is stale against its manifest | `dir` | Unavailable |
+| `ENV012` | Recorded conda requests lack version constraints | `dir` | Available |
+| `ENV013` | CA packages below eMudhra remediation minimum | `dir`, `oci-archive` | Available |
+| `ENV014` | Conda OpenSSL below 3.5.0 | `dir`, `oci-archive` | Available |
+| `IMG001` | Package archives shipped in image | `oci-archive` | Available |
+| `IMG002` | Extracted package cache shipped in image | `oci-archive` | Available |
+| `IMG003` | Installer shipped alongside application environment | `oci-archive` | Available |
+| `IMG004` | Cache hidden by later layers still ships | `oci-archive` | Available |
+| `IMG005` | Package manager executables shipped in image | `oci-archive` | Available |
+| `IMG006` | Shell present under shell-free image policy | `oci-archive` | Available |
+<!-- lint-rules:end -->
+
+`make test` checks this table against the registry. `make lint` also checks exported
+declaration comments, alongside the standard linters.
+
+## Releases
+
+A maintainer pushes a new `vMAJOR.MINOR.PATCH` tag for a commit on `main`.
+[Prepare release](.github/workflows/release.yml) uses the same
+[build action](.github/actions/build/action.yml) as CI. Each platform job
+builds its binary, generates an SPDX JSON SBOM, and signs the build provenance
+and SBOM with Sigstore in that job. The workflow collects all five sets of
+assets in a GitHub draft with generated notes. The SBOM does not enumerate
+the Rust crates statically linked through `go-rattler`.
+
+Publish only after the workflow succeeds. Check that immutable releases are
+still enabled and that the tag resolves to the commit shown in the draft.
+Confirm each platform has a binary, an SPDX SBOM, and two Sigstore bundles.
+Edit the generated notes, then publish with **Set as the latest release**
+selected. GitHub locks the tag and assets on publication.
+Release tags should be created only by trusted maintainers and never moved.
+
+If preparation fails, do not publish a partial draft. Review and remove any
+incomplete draft before rerunning **all jobs**; release assets are never taken
+from a previous run attempt, and the workflow won't replace an existing draft.
 
 ## Built with
 

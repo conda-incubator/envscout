@@ -142,4 +142,4 @@ mod-tidy: | tmp-dir
 	go mod tidy
 
 actionlint: | tmp-dir
-	actionlint .github/workflows/ci.yml .github/workflows/lint.yml
+	actionlint

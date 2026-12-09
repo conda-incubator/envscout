@@ -23,7 +23,6 @@ func completeOf(target evidence.Target, capability string) bool {
 func checkRevision(target evidence.Target, opts RuleOptions, rule Rule) (Outcome, []Finding) {
 	outcome := Outcome{Status: Pass}
 	var findings []Finding
-	outcome.SubjectCount = len(target.Prefixes)
 	threshold := defaultRevisionThreshold
 	if value := opts.RevisionThreshold; value != nil {
 		threshold = *value
@@ -32,6 +31,10 @@ func checkRevision(target evidence.Target, opts RuleOptions, rule Rule) (Outcome
 	slices.SortFunc(prefixes, func(a, b evidence.Prefix) int { return strings.Compare(a.Path, b.Path) })
 	missing := 0
 	for _, prefix := range prefixes {
+		if prefix.CondaBase {
+			continue
+		}
+		outcome.SubjectCount++
 		if prefix.Revision == nil {
 			missing++
 			continue
@@ -43,17 +46,20 @@ func checkRevision(target evidence.Target, opts RuleOptions, rule Rule) (Outcome
 		revision := *prefix.Revision
 		f.Evidence.Revision, f.Evidence.RevisionThreshold = &revision, &threshold
 		f.Evidence.Count = 1
-		f.Message = fmt.Sprintf("%s has %d recorded conda transactions (revision %d; review threshold %d). Repeated changes make the original dependency choices harder to review.", quotedPaths([]string{prefix.Path}), uint64(revision)+1, revision, threshold)
+		f.Message = fmt.Sprintf("%s has %d recorded conda transactions (revision %d; review threshold %d). %s History does not show whether a lockfile was used.", quotedPaths([]string{prefix.Path}), uint64(revision)+1, revision, threshold, rule.Description)
 		if runtime.GOOS != "windows" {
-			f.Next = fmt.Sprintf("In a POSIX shell, export with `conda env export --prefix %s --from-history`, review the requested dependencies, and recreate in a new prefix.", commandArg(prefix.Path))
+			f.Next = historyRebuildFix + fmt.Sprintf(" For a starting manifest, run `conda env export --prefix %s --from-history` in a POSIX shell and review the output.", commandArg(prefix.Path))
 		}
 		if target.Kind == "oci-archive" {
-			f.Next = "In the matching image or its build environment, " + rule.Fix
+			f.Next = rule.Fix + " Run the export in the matching image or its build environment."
 		}
 		findings = append(findings, f)
 	}
-	if len(prefixes) == 0 && completeOf(target, evidence.CapPrefixes) {
+	if outcome.SubjectCount == 0 && completeOf(target, evidence.CapPrefixes) {
 		outcome.Status, outcome.Reason = NotApplicable, "zero recognized environment subjects in the inspected scope"
+		if len(prefixes) > 0 {
+			outcome.Reason = "only recognized conda base environments were found; routine installer updates are expected"
+		}
 	} else if missing > 0 || !completeOf(target, evidence.CapPrefixes) || !completeOf(target, evidence.CapHistory) {
 		outcome.Status = Unknown
 		outcome.Reason = fmt.Sprintf("%d environment subjects have no readable revision; history or prefix coverage may be incomplete", missing)
@@ -78,8 +84,8 @@ func checkProjectLock(target evidence.Target, opts RuleOptions, rule Rule) (Outc
 		copied := *project
 		f.Evidence.Project = &copied
 		f.Evidence.Count = 1
-		f.Message = fmt.Sprintf("No pixi.lock, conda-lock.yml, conda-lock.yaml, uv.lock, poetry.lock or Pipfile.lock was found in project root %s. A resolved lock records dependency choices that a manifest alone leaves open.", quotedPaths([]string{project.Path}))
-		f.Next = fmt.Sprintf("In %s, run `pixi lock`, `conda-lock lock`, or the locking command for the project's package manager.", quotedPaths([]string{project.Path}))
+		f.Message = fmt.Sprintf("No recognized lockfile found in project root %s. %s", quotedPaths([]string{project.Path}), rule.Description)
+		f.Next = fmt.Sprintf("In %s, %s", quotedPaths([]string{project.Path}), projectLockFix)
 		findings = append(findings, f)
 	}
 	return outcome, findings

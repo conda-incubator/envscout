@@ -173,7 +173,7 @@ func (c *imageCollector) reportIssues(issues []discovery.Issue) {
 	}
 }
 
-// confirmPrefixes uses already parsed records only, so positives survive cancellation.
+// confirmPrefixes keeps prefixes with already parsed records even after cancellation.
 func (c *imageCollector) confirmPrefixes(req Request, candidates []discovery.Environment) {
 	dependents := c.selected(CapPrefixes, CapCondaRecords, CapHistory, CapToolingPrefix, CapRuntimeConfig)
 	for _, env := range candidates {
@@ -193,6 +193,7 @@ func (c *imageCollector) confirmPrefixes(req Request, candidates []discovery.Env
 		prefix := Prefix{Path: env.Path, Tooling: entry.tooling, Records: entry.records, RecordCoverage: entry.coverage}
 		if Requested(req, CapHistory) {
 			prefix.Revision = env.Revision
+			prefix.CondaBase = hasCondaRecord(entry.records) && c.installerRoot(env.Path)
 		}
 		c.confirmed = append(c.confirmed, prefix)
 		if Requested(req, CapPrefixes) || Requested(req, CapCondaRecords) || Requested(req, CapHistory) || Requested(req, CapToolingPrefix) {
@@ -202,6 +203,19 @@ func (c *imageCollector) confirmPrefixes(req Request, candidates []discovery.Env
 			c.target.Prefixes = append(c.target.Prefixes, prefix)
 		}
 	}
+}
+
+func (c *imageCollector) installerRoot(prefix string) bool {
+	if c.ctx.Err() != nil {
+		return false
+	}
+	marker := file.Path(path.Join(prefix, installerMarker))
+	node, ok := c.tree.TreeReader().Node(filenode.IDByPath(marker)).(*filenode.FileNode)
+	if !ok || node.FileType != file.TypeRegular || node.Reference == nil || node.Reference.RealPath != marker || c.requireContentIdentity(*node.Reference) != nil {
+		return false
+	}
+	data, err := c.readReference(*node.Reference, installerMarkerLimit, true)
+	return err == nil && validInstallerMarker(data)
 }
 
 func (c *imageCollector) selected(caps ...string) []string {

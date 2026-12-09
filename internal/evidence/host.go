@@ -20,6 +20,7 @@ import (
 	"github.com/conda-incubator/envscout/internal/inventory"
 )
 
+// FileID returns a file URL for filename without resolving relative paths.
 func FileID(filename string) string {
 	filename = filepath.ToSlash(filename)
 	if !strings.HasPrefix(filename, "/") {
@@ -151,6 +152,7 @@ func validateHostEnvironments(ctx context.Context, report discovery.Report, req 
 		start := time.Now()
 		recorder.begin(start)
 		records, err := condaRecordsForPrefix(ctx, env.Path)
+		base := Requested(req, CapHistory) && hasCondaRecord(records) && hostInstallerRoot(ctx, env.Path)
 		recorder.end()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			cancelErr = ctxErr
@@ -176,7 +178,7 @@ func validateHostEnvironments(ctx context.Context, report discovery.Report, req 
 				tooling = tooling || toolingName(record.Record.Name)
 			}
 			validated = append(validated, Target{ID: FileID(env.Path), Kind: "dir", Input: env.Path, Roots: report.Roots,
-				Prefixes: []Prefix{{Kind: env.Kind, Path: env.Path, Revision: env.Revision, Tooling: tooling, Records: records, RecordCoverage: recordCoverage}}, Coverage: map[string]string{}, Issues: []Issue{}})
+				Prefixes: []Prefix{{Kind: env.Kind, Path: env.Path, Revision: env.Revision, Tooling: tooling, CondaBase: base, Records: records, RecordCoverage: recordCoverage}}, Coverage: map[string]string{}, Issues: []Issue{}})
 			if err != nil && Requested(req, CapCondaRecords) {
 				hostIssue(&validated[len(validated)-1], CapCondaRecords, env.Path, "installed conda record collection is incomplete")
 			}
@@ -187,6 +189,19 @@ func validateHostEnvironments(ctx context.Context, report discovery.Report, req 
 	}
 	snapshot.Targets = validated
 	return cancelErr
+}
+
+func hostInstallerRoot(ctx context.Context, prefix string) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	root, err := os.OpenRoot(prefix)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	data, err := readHostMetadata(ctx, root, installerMarker, installerMarkerLimit)
+	return err == nil && validInstallerMarker(data)
 }
 
 // Bind the final validated targets and their request scope before association or facts.

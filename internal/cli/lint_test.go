@@ -47,6 +47,105 @@ func executeLint(t *testing.T, args ...string) (string, error) {
 	return output.String(), returnValue
 }
 
+func TestLintHistorySkipsCondaInstallerBase(t *testing.T) {
+	const marker = `{"name":"Miniforge3","version":"25.1.1-0","platform":"linux-64","type":"sh"}`
+	const history = "==> initial <==\n==> update <==\n"
+	conda := canonicalPrefixRecord("conda", "26.7", "0")
+	base := lintFixture(t, 1)
+	if err := os.WriteFile(filepath.Join(base, ".installer.info"), []byte(marker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "conda-meta", "conda.json"), []byte(conda), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archive := testimage.Archive(t, []testimage.Entry{
+		{Name: "opt/conda/.installer.info", Data: marker},
+		{Name: "opt/conda/conda-meta/conda.json", Data: conda},
+		{Name: "opt/conda/conda-meta/history", Data: history},
+		{Name: "opt/conda/envs/base/.installer.info", Type: tar.TypeSymlink, Link: "../../.installer.info"},
+		{Name: "opt/conda/envs/base/conda-meta/conda.json", Data: conda},
+		{Name: "opt/conda/envs/base/conda-meta/history", Data: history},
+	})
+	for _, tc := range []struct {
+		name, wantPath string
+		args           []string
+	}{
+		{"host", "", []string{base}},
+		{"image", "/opt/conda/envs/base", []string{"--source", "oci-archive", "--platform", "linux/amd64", archive}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := executeLint(t, append([]string{"--rule", "ENV001", "--format", "json"}, tc.args...)...)
+			var report policy.Report
+			if err != nil || json.Unmarshal([]byte(output), &report) != nil || report.Status != "completed" {
+				t.Fatalf("lint: %v %s", err, output)
+			}
+			if tc.wantPath == "" {
+				if len(report.Findings) != 0 || report.OutcomeCounts[policy.NotApplicable] == 0 {
+					t.Fatalf("host base must be exempt: %s", output)
+				}
+				if err := os.WriteFile(filepath.Join(base, ".installer.info"), []byte(`{"name":"Miniforge3"}`), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				output, err = executeLint(t, "--rule", "ENV001", "--format", "json", base)
+				if err != nil || json.Unmarshal([]byte(output), &report) != nil || len(report.Findings) != 1 {
+					t.Fatalf("invalid marker must not exempt the prefix: %v %s", err, output)
+				}
+			} else if len(report.Findings) != 1 || len(report.Findings[0].Evidence.Paths) != 1 || report.Findings[0].Evidence.Paths[0] != tc.wantPath {
+				t.Fatalf("only the ordinary image environment should be reported: %s", output)
+			}
+		})
+	}
+}
+
+func TestLintOpenSSLUsesInstalledCondaRecords(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const old = "3.0.22"
+	const metadata = "conda-meta/openssl.json"
+	data := canonicalPrefixRecord("openssl", old, "0")
+	prefix := lintFixture(t, 0)
+	hostRecord := filepath.Join(prefix, filepath.FromSlash(metadata))
+	if err := os.WriteFile(hostRecord, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	imageRecord := "opt/conda/" + metadata
+	layer := []testimage.Entry{{Name: imageRecord, Data: data}}
+	for _, tc := range []struct {
+		name, findingPath string
+		args              []string
+	}{
+		{"host", hostRecord, []string{prefix}},
+		{"image", "/" + imageRecord, []string{"--source", "oci-archive", "--platform", "linux/amd64", testimage.Archive(t, layer)}},
+		{"image updated", "", []string{"--source", "oci-archive", "--platform", "linux/amd64", testimage.Archive(t, layer,
+			[]testimage.Entry{{Name: imageRecord, Data: canonicalPrefixRecord("openssl", "3.5.0", "0")}})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := executeLint(t, append([]string{"--rule", "ENV014", "--format", "json"}, tc.args...)...)
+			var report policy.Report
+			if decodeErr := json.Unmarshal([]byte(output), &report); decodeErr != nil || report.Status != "completed" {
+				t.Fatalf("lint: %v (%v) %s", err, decodeErr, output)
+			}
+			if tc.findingPath == "" {
+				if err != nil || len(report.Findings) != 0 || report.OutcomeCounts[policy.Pass] != 1 {
+					t.Fatalf("old image layers must not trigger a warning: %v %s", err, output)
+				}
+				return
+			}
+			if ExitCode(err) != 1 || len(report.Findings) != 1 {
+				t.Fatalf("expected one warning: %v %s", err, output)
+			}
+			finding := report.Findings[0]
+			if finding.RuleID != "ENV014" || finding.Severity != policy.Warning || len(finding.Evidence.Paths) != 1 || finding.Evidence.Paths[0] != tc.findingPath {
+				t.Fatalf("expected source-qualified warning: %+v", finding)
+			}
+			for _, want := range []string{old, "3.5.0", tc.findingPath, "hybrid TLS key exchange"} {
+				if !strings.Contains(finding.Message, want) {
+					t.Errorf("finding omits %q: %s", want, finding.Message)
+				}
+			}
+		})
+	}
+}
+
 func TestLintLocalPolicyAndExitCodes(t *testing.T) {
 	prefix := lintFixture(t, 12)
 	t.Chdir(t.TempDir())

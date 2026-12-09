@@ -1,4 +1,7 @@
-// Package lint evaluates immutable facts against an explicit, versioned policy.
+// Package lint defines a versioned rule registry and policies for evaluating
+// immutable evidence snapshots. Evaluation performs no I/O, using supplied time
+// and snapshot peers. Coverage-aware outcomes retain positive partial findings
+// without claiming an all-clear.
 package lint
 
 import (
@@ -14,17 +17,20 @@ const (
 	// SchemaVersion is the JSON report contract; 4 adds per-instance next actions.
 	SchemaVersion = 4
 	// RulesetVersion changes when rule identities or predicates change.
-	RulesetVersion = "6"
+	RulesetVersion = "7"
 	// ProfileVersion is the version of the lint profile set.
 	ProfileVersion = "3"
-	MaxSamples     = 20
-	MaxFindings    = 5000
+	// MaxSamples caps entries in displayed evidence samples.
+	MaxSamples = 20
+	// MaxFindings bounds findings retained in a report.
+	MaxFindings = 5000
 )
 
 // Severity is the severity of a finding or a configured rule. NoFailure is a
 // failure-threshold value only and is never a finding severity.
 type Severity string
 
+// Info, Warning and Error are finding severities; NoFailure disables threshold failure.
 const (
 	Info      Severity = "info"
 	Warning   Severity = "warning"
@@ -54,6 +60,7 @@ func (s Severity) Valid() bool {
 // Status is the evaluation outcome of one rule against one target.
 type Status string
 
+// Pass and the other Status values describe rule evaluation outcomes.
 const (
 	Pass          Status = "pass"
 	FindingStatus Status = "finding"
@@ -64,7 +71,7 @@ const (
 	Suppressed    Status = "suppressed"
 )
 
-// Empty scalar options mean the CLI did not explicitly set that option.
+// Options carries CLI overrides; empty scalars mean the CLI did not set them.
 type Options struct {
 	Source        string
 	Profile       string
@@ -75,6 +82,7 @@ type Options struct {
 	Project       string
 }
 
+// RuleDefault supplies one profile's defaults for a rule.
 type RuleDefault struct {
 	Enabled           bool     `json:"enabled"`
 	Severity          Severity `json:"severity"`
@@ -108,6 +116,7 @@ type Rule struct {
 	prepare func(evaluationContext) func(evidence.Target, RuleOptions, Rule) (Outcome, []Finding)
 }
 
+// Outcome records one rule's evaluation against one target.
 type Outcome struct {
 	// limited tells the engine to retain positives but mark evaluation incomplete.
 	limited      bool
@@ -118,7 +127,7 @@ type Outcome struct {
 	SubjectCount int    `json:"subject_count"`
 }
 
-// Evidence samples are bounded; Count and PayloadBytes describe all observed
+// FindingEvidence samples are bounded; Count and PayloadBytes describe all observed
 // artifacts in the group, not merely the displayed sample or reclaimable space.
 type FindingEvidence struct {
 	Paths              []string            `json:"paths"`
@@ -154,6 +163,7 @@ type Finding struct {
 	paths       []string
 }
 
+// SuppressionNote reports an expired or unmatched suppression.
 type SuppressionNote struct {
 	Index  int    `json:"index"`
 	Rule   string `json:"rule"`
@@ -174,6 +184,7 @@ type TargetReport struct {
 	Issues        []evidence.Issue     `json:"issues"`
 }
 
+// Report contains evaluation results, coverage, issues and the effective policy.
 type Report struct {
 	SchemaVersion    int                         `json:"schema_version"`
 	Tool             string                      `json:"tool"`
@@ -199,6 +210,7 @@ type Report struct {
 	Inspection       *evidence.InspectionSummary `json:"inspection,omitempty"`
 }
 
+// ReportLimits records the evidence-sample and finding caps.
 type ReportLimits struct {
 	EvidenceSamples int `json:"evidence_samples"`
 	Findings        int `json:"findings"`
@@ -206,6 +218,7 @@ type ReportLimits struct {
 
 // ExitCode returns 2 for an incomplete or failed evaluation, 1 when an
 // unsuppressed finding meets the fail-on threshold, and 0 otherwise.
+// The CLI handles cancellation separately with exit code 130.
 func (r Report) ExitCode() int {
 	if r.Status != "completed" {
 		return 2
