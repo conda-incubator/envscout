@@ -557,17 +557,18 @@ func extractVersionExeName(filename string) string {
 
 // findSitePackages returns the on-disk site-packages directories for the environment.
 func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []string) {
+	// Try the standard location first.
 	site := getSitePackages("", version)
 	if site != "" {
 		found, _ := fs.Glob(scope.FS(), site)
 		siteDirs = append(siteDirs, found...)
 	}
+	// Fall back to matching any version, if applicable.
 	if len(siteDirs) == 0 {
 		if kind == KindSystem {
 			// The directory is necessarily version-specific.
 			return
 		}
-		// Fall back to matching any version.
 		if runtime.GOOS != "windows" {
 			for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
 				found, _ := fs.Glob(scope.FS(), relfile)
@@ -576,6 +577,7 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []
 			}
 		}
 	}
+	// Add in some extras.
 	if len(siteDirs) > 0 {
 		if kind == KindSystem && runtime.GOOS == "linux" {
 			// Linux distros may also have one or more dist-packages dirs.
