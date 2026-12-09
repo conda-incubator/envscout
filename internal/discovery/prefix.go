@@ -55,7 +55,8 @@ func inspectVenv(scope *os.Root, prefix string) (Environment, bool, []Issue) {
 		return Environment{}, false, append(issues, Issue{Path: markerPath, Error: "pyvenv.cfg is not a regular file; links are not followed"})
 	}
 	marker := newVenvCfg(markerPath, &info)
-	env, envIssues := marker.resolveEnv(scope)
+	execPython := false
+	env, envIssues := marker.resolveEnv(scope, execPython)
 	issues = append(issues, envIssues...)
 	return env, true, issues
 }
@@ -99,7 +100,8 @@ func inspectCondaPrefix(ctx context.Context, scope *os.Root, prefix string, read
 		}
 	}
 	marker := newCondaMeta(metaPath, revision, &meta)
-	env, envIssues := marker.resolveEnv(scope)
+	execPython := false
+	env, envIssues := marker.resolveEnv(scope, execPython)
 	issues = append(issues, envIssues...)
 	return env, true, issues
 }

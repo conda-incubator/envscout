@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -210,7 +211,7 @@ func (m EnvMarker) asEnv() Environment {
 }
 
 // resolveEnv returns the corresponding environment, with all info filled in.
-func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
+func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment, issues []Issue) {
 	// We assume m.Path is normalized.
 	env = m.asEnv()
 
@@ -229,7 +230,7 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 
 	// Set the version.
 	if version == "" {
-		resolvedVersion, versionIssues := m.resolveVersion(nil)
+		resolvedVersion, versionIssues := m.resolveVersion(scope, true, execPython)
 		issues = append(issues, versionIssues...)
 		version = resolvedVersion
 	}
@@ -240,8 +241,10 @@ func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) 
 
 	// Set the site-packages.
 	found := findSitePackages(scope, version, env.Kind)
-	if len(found) > 0 {
-		env.SitePackages = found[0]
+	if len(found) == 0 {
+		env.SitePackages = getSitePackages(env.Prefix, version)
+	} else {
+		env.SitePackages = filepath.Join(env.Prefix, found[0])
 	}
 
 	// Fill in missing timestamps.
@@ -303,12 +306,28 @@ func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, 
 }
 
 // resolveVersion returns the environment's Python version.
-func (m EnvMarker) resolveVersion(scope *os.Root) (version string, issues []Issue) {
+func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool, execPython bool) (version string, issues []Issue) {
 	switch m.Kind {
 	case MarkerKindCondaMeta:
-		// XXX Get version from the python-....json file in the conda-meta dir.
-	case MarkerKindVenvCfg:
 		if scope != nil {
+			found, _ := fs.Glob(scope.FS(), filepath.Join("conda-meta", "python-*.json"))
+			for _, relfile := range found {
+				if data, err := scope.ReadFile(relfile); err == nil {
+					var fields struct {
+						Name    string `json:"name"`
+						Version string `json:"version"`
+					}
+					if err := json.Unmarshal(data, &fields); err == nil {
+						if fields.Name == "python" {
+							version = fields.Version
+							break
+						}
+					}
+				}
+			}
+		}
+	case MarkerKindVenvCfg:
+		if scope != nil && !baseResolved {
 			_, cfgVersion, err := readVenvCfg(scope, pyvenvMarker)
 			if err != nil {
 				issues = append(issues, issueFromError(m.Path, err))
@@ -320,11 +339,17 @@ func (m EnvMarker) resolveVersion(scope *os.Root) (version string, issues []Issu
 
 	if version == "" {
 		exe := m.getExecutable("")
-		cliVersion, err := getVersionFromCLI(exe)
-		if err != nil {
-			issues = append(issues, issueFromError(exe, err))
-		} else {
-			version = cliVersion
+		if execPython {
+			cliVersion, err := getVersionFromCLI(exe)
+			if err != nil {
+				issues = append(issues, issueFromError(exe, err))
+			} else {
+				version = cliVersion
+			}
+		}
+		if version == "" {
+			name := extractVersionExeName(exe)
+			version, _ = getVersionFromCommonFiles(scope, name, m.Kind.AsEnvKind())
 		}
 	}
 
@@ -637,6 +662,13 @@ func getVersionFromCLI(exe string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// getVersionFromCommonFiles reads standard files looking for the Python version.
+func getVersionFromCommonFiles(scope *os.Root, name string, kind EnvKind) (version string, err error) {
+	// XXX Figure it out some other way.  That might include scanning
+	// the Python binary or prefix/lib/config/Makefile.
+	return
 }
 
 // identifyBase runs the given python executable and returns its version
