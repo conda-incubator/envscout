@@ -568,10 +568,12 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []
 			return
 		}
 		// Fall back to matching any version.
-		for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
-			found, _ := fs.Glob(scope.FS(), relfile)
-			// There should be at most one match.
-			siteDirs = append(siteDirs, found...)
+		if runtime.GOOS != "windows" {
+			for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
+				found, _ := fs.Glob(scope.FS(), relfile)
+				// There should be at most one match.
+				siteDirs = append(siteDirs, found...)
+			}
 		}
 	}
 	if len(siteDirs) > 0 {
