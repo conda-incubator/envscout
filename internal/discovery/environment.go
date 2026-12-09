@@ -47,7 +47,7 @@ func (k MarkerKind) IsGlobal() bool {
 }
 
 // AsEnvKind converts the marker kind to an env kind.
-func (k MarkerKind) AsEnvKind() string {
+func (k MarkerKind) AsEnvKind() EnvKind {
 	switch k {
 	case MarkerKindUnknown:
 		return KindUnknown
@@ -362,14 +362,36 @@ func (m EnvMarker) resolveModified(scope *os.Root, stat *os.FileInfo) (modified 
 	return
 }
 
+// EnvKind identifies the kind of environment.
+type EnvKind string
+
 // Environment kinds. Kind is set on every discovered environment.
 const (
-	KindUnknown = ""
-	KindSystem  = "system-installed"
-	KindUser    = "user-installed"
-	KindConda   = "conda"
-	KindVenv    = "venv"
+	KindUnknown EnvKind = ""
+	KindSystem  EnvKind = "system-installed"
+	KindUser    EnvKind = "user-installed"
+	KindConda   EnvKind = "conda"
+	KindVenv    EnvKind = "venv"
 )
+
+// IsGlobal indicates whether or not the environment kind
+// is one of the global kinds.
+func (k EnvKind) IsGlobal() bool {
+	switch k {
+	case KindUnknown:
+		return false
+	case KindSystem:
+		return true
+	case KindUser:
+		return true
+	case KindConda:
+		return false
+	case KindVenv:
+		return false
+	default:
+		panic("not reachable")
+	}
+}
 
 // Environment is a Python installation.
 //
@@ -393,7 +415,7 @@ const (
 // XXX Rename Revision to CondaRevision?
 type Environment struct {
 	Path       string    `json:"path"`
-	Kind       string    `json:"kind"`
+	Kind       EnvKind   `json:"kind"`
 	Name       string    `json:"name,omitempty"`
 	Revision   *int      `json:"revision,omitzero"`
 	Version    string    `json:"version,omitempty"`
@@ -402,25 +424,6 @@ type Environment struct {
 	Base       string    `json:"base,omitempty"`
 	Created    time.Time `json:"created,omitzero"`
 	Modified   time.Time `json:"modified,omitzero"`
-}
-
-// IsGlobal indicates whether or not the environment's kind
-// is one of the global kinds.
-func (env Environment) IsGlobal() bool {
-	switch env.Kind {
-	case KindUnknown:
-		return false
-	case KindSystem:
-		return true
-	case KindUser:
-		return true
-	case KindConda:
-		return false
-	case KindVenv:
-		return false
-	default:
-		panic("not reachable")
-	}
 }
 
 // getGlobalPrefix infers the env prefix for the given python executable.

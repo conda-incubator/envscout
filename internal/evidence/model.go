@@ -57,10 +57,10 @@ type Artifact struct {
 }
 
 type Prefix struct {
-	Kind     string `json:"kind,omitempty"`
-	Path     string `json:"path"`
-	Revision *int   `json:"revision"`
-	Tooling  bool   `json:"tooling"`
+	Kind     discovery.EnvKind `json:"kind,omitempty"`
+	Path     string            `json:"path"`
+	Revision *int              `json:"revision"`
+	Tooling  bool              `json:"tooling"`
 	// Records retain canonical metadata and its source path, never inferred packages.
 	Records        []inventory.CondaRecord `json:"-"`
 	RecordCoverage string                  `json:"record_coverage,omitempty"`
@@ -140,7 +140,7 @@ type Request struct {
 }
 
 // ForEnvironment selects only the evidence supported for this environment kind.
-func (r Request) ForEnvironment(kind string) Request {
+func (r Request) ForEnvironment(kind discovery.EnvKind) Request {
 	if kind == discovery.KindVenv {
 		r.Capabilities = r.VirtualenvCapabilities
 	}
