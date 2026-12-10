@@ -573,7 +573,8 @@ type FindSitePackagesResult struct {
 // findSitePackages returns the on-disk site-packages directories for the environment.
 func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []FindSitePackagesResult) {
 	numFound := 0
-	request := func(req string) {
+	request := func(req string) bool {
+		found := false
 		dirnames, err := fs.Glob(scope.FS(), req)
 		if err != nil {
 			results = append(results, FindSitePackagesResult{req, "", err})
@@ -583,8 +584,10 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 			for _, reldir := range dirnames {
 				results = append(results, FindSitePackagesResult{req, reldir, nil})
 				numFound += 1
+				found = true
 			}
 		}
+		return found
 	}
 	// Try the standard location first.
 	site := getSitePackages("", version, "")
@@ -630,11 +633,16 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 				name = getVersionExeName(version, "", "")
 			}
 			if name != "" {
-				relfile := filepath.Join("/usr/local/lib", name, "dist-packages")
-				request(relfile)
+				relfile := filepath.Join("local/lib", name, "dist-packages")
+				if !request(relfile) {
+					relfile = filepath.Join("local/lib64", name, "dist-packages")
+					request(relfile)
+				}
 			}
 			// XXX Include the shared dist-packages?
-			//request("/usr/lib/python3/dist-packages")
+			//if !request("lib/python3/dist-packages") {
+			//    request("lib64/python3/dist-packages")
+			//}
 		}
 	}
 	return

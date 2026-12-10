@@ -168,7 +168,8 @@ func TestFindSitePackages(t *testing.T) {
 	env.MakeSubdir(stdRel)
 	run(env, "found", []FindSitePackagesResult{
 		{stdRel, stdRel, nil},
-		{"/usr/local/lib/python3.12/dist-packages", "", nil},
+		{"local/lib/python3.12/dist-packages", "", nil},
+		{"local/lib64/python3.12/dist-packages", "", nil},
 	})
 }
 
