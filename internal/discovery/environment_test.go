@@ -88,8 +88,7 @@ func TestFindSitePackages(t *testing.T) {
 	}
 
 	// On non-Windows, try with a version first.
-	libRel := "lib/python3.12/site-packages"
-	lib64Rel := "lib64/python3.12/site-packages"
+	std64Rel := "lib64/python3.12/site-packages"
 	// The system kind gets special treatment below.
 	for _, kind := range []EnvKind{KindUnknown, KindUser, KindVenv, KindConda} {
 		env := createPrefix("3.12.1", kind)
@@ -97,16 +96,14 @@ func TestFindSitePackages(t *testing.T) {
 
 		run(env, "not found", []FindSitePackagesResult{
 			{stdRel, "", nil},
-			{"lib/python*/site-packages", "", nil},
-			{"lib64/python*/site-packages", "", nil},
+			{std64Rel, "", nil},
 		})
 
 		// Create the lib64 entry.
-		lib64 := env.MakeSubdir(lib64Rel)
+		std64 := env.MakeSubdir(std64Rel)
 		run(env, "lib64 location found", []FindSitePackagesResult{
 			{stdRel, "", nil},
-			{"lib/python*/site-packages", "", nil},
-			{"lib64/python*/site-packages", lib64Rel, nil},
+			{std64Rel, std64Rel, nil},
 		})
 
 		// Create the standard directory.
@@ -116,7 +113,7 @@ func TestFindSitePackages(t *testing.T) {
 		})
 
 		// Remove the lib64 entry.
-		if err := os.RemoveAll(lib64); err != nil {
+		if err := os.RemoveAll(std64); err != nil {
 			t.Fatal(err)
 		}
 		run(env, "standard location found (w/o lib64)", []FindSitePackagesResult{
@@ -135,26 +132,26 @@ func TestFindSitePackages(t *testing.T) {
 		})
 
 		// Create the lib entry.
-		lib := env.MakeSubdir(libRel)
+		std := env.MakeSubdir(stdRel)
 		run(env, "lib location only", []FindSitePackagesResult{
-			{"lib/python*/site-packages", libRel, nil},
+			{"lib/python*/site-packages", stdRel, nil},
 			{"lib64/python*/site-packages", "", nil},
 		})
 
 		// Create the lib64 entry.
-		env.MakeSubdir(lib64Rel)
+		env.MakeSubdir(std64Rel)
 		run(env, "lib and lib64 locations", []FindSitePackagesResult{
-			{"lib/python*/site-packages", libRel, nil},
-			{"lib64/python*/site-packages", lib64Rel, nil},
+			{"lib/python*/site-packages", stdRel, nil},
+			{"lib64/python*/site-packages", std64Rel, nil},
 		})
 
 		// Remove the lib entry.
-		if err := os.RemoveAll(lib); err != nil {
+		if err := os.RemoveAll(std); err != nil {
 			t.Fatal(err)
 		}
 		run(env, "lib64 location only)", []FindSitePackagesResult{
 			{"lib/python*/site-packages", "", nil},
-			{"lib64/python*/site-packages", lib64Rel, nil},
+			{"lib64/python*/site-packages", std64Rel, nil},
 		})
 	}
 
@@ -164,6 +161,7 @@ func TestFindSitePackages(t *testing.T) {
 
 	run(env, "not found", []FindSitePackagesResult{
 		{stdRel, "", nil},
+		{std64Rel, "", nil},
 	})
 
 	// Create the standard directory.

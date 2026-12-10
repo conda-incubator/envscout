@@ -248,8 +248,9 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 			break
 		}
 	}
+	// XXX Don't set a default?
 	if site == "" {
-		env.SitePackages = getSitePackages(env.Prefix, version)
+		env.SitePackages = getSitePackages(env.Prefix, version, "")
 	}
 
 	// Fill in missing timestamps.
@@ -516,7 +517,7 @@ func getVirtualExe(prefix string, name string) string {
 }
 
 // getSitePackages infers the environment's site-packages directory.
-func getSitePackages(prefix string, version string) string {
+func getSitePackages(prefix string, version string, libname string) string {
 	// This is based on the stdlib sysconfig module
 	// (purelib/platlib for posix_prefix, nt, posix_venv, and nt_venv).
 	var relFile string
@@ -525,9 +526,11 @@ func getSitePackages(prefix string, version string) string {
 	} else if version == "" {
 		return ""
 	} else {
+		if libname == "" {
+			libname = "lib"
+		}
 		name := getVersionExeName(version, "", "")
-		// XXX What about possibly "lib64"?
-		relFile = filepath.Join("lib", name, "site-packages")
+		relFile = filepath.Join(libname, name, "site-packages")
 	}
 	if prefix == "" {
 		return relFile
@@ -577,16 +580,22 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 		} else if len(dirnames) == 0 {
 			results = append(results, FindSitePackagesResult{req, "", nil})
 		} else {
-			for _, dirname := range dirnames {
-				results = append(results, FindSitePackagesResult{req, dirname, nil})
+			for _, reldir := range dirnames {
+				results = append(results, FindSitePackagesResult{req, reldir, nil})
 				numFound += 1
 			}
 		}
 	}
 	// Try the standard location first.
-	site := getSitePackages("", version)
+	site := getSitePackages("", version, "")
 	if site != "" {
 		request(site)
+		if numFound == 0 && runtime.GOOS != "windows" {
+			site64 := getSitePackages("", version, "lib64")
+			if site64 != "" {
+				request(site64)
+			}
+		}
 	}
 	// Fall back to matching any version, if applicable.
 	if numFound == 0 {
@@ -595,9 +604,11 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 			return
 		}
 		if runtime.GOOS != "windows" {
-			for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
-				// There should be at most one match.
-				request(relfile)
+			if site == "" {
+				for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
+					// There should be at most one match.
+					request(relfile)
+				}
 			}
 		}
 	}
