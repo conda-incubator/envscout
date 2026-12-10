@@ -584,7 +584,7 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 			results = append(results, FindSitePackagesResult{req, "", nil})
 		} else {
 			for _, reldir := range dirnames {
-				results = append(results, FindSitePackagesResult{req, reldir, nil})
+				results = append(results, FindSitePackagesResult{req, filepath.FromSlash(reldir), nil})
 				numFound += 1
 				found = true
 			}
