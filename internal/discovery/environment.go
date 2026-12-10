@@ -610,8 +610,13 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []
 // updates it. Unreadable locations are skipped.
 func siteModified(scope *os.Root, modified time.Time, kind EnvKind) time.Time {
 	for _, site := range findSitePackages(scope, "", kind) {
-		if info, err := fs.Stat(scope.FS(), site); err == nil && info.ModTime().After(modified) {
-			modified = info.ModTime()
+		info, err := fs.Stat(scope.FS(), site)
+		if err != nil {
+			continue
+		}
+		ts := info.ModTime()
+		if ts.After(modified) {
+			modified = ts
 		}
 	}
 	return modified

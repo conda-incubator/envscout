@@ -83,7 +83,10 @@ func TestFindVenvModifiedFollowsSitePackages(t *testing.T) {
 		}
 	}
 	env := findOnly(t, root)
+	if env.SitePackages != sitePath {
+		t.Fatalf("mismatched site-packages directories\ngenerated: %s\nfrom env:  %s\nenv: %s", sitePath, env.SitePackages, toJSON(env))
+	}
 	if got := env.Modified; !got.Equal(installed) {
-		t.Fatalf("\n(%s)\nwant site-packages time %v\ngot modified = %v\nenv: %s", sitePath, installed, got, toJSON(env))
+		t.Fatalf("site-packages modified timestamp mismatch\nwant: %v\ngot:  %v\nenv: %s", installed.UTC(), got.UTC(), toJSON(env))
 	}
 }
