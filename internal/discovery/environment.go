@@ -316,7 +316,8 @@ func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool, execPython 
 	switch m.Kind {
 	case MarkerKindCondaMeta:
 		if scope != nil {
-			found, _ := fs.Glob(scope.FS(), filepath.Join("conda-meta", "python-*.json"))
+			// fs.Glob() requires / for the separator, regardless of OS.
+			found, _ := fs.Glob(scope.FS(), "conda-meta/python-*.json")
 			for _, relfile := range found {
 				if data, err := scope.ReadFile(relfile); err == nil {
 					var fields struct {
@@ -575,7 +576,8 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []F
 	numFound := 0
 	request := func(req string) bool {
 		found := false
-		dirnames, err := fs.Glob(scope.FS(), req)
+		// fs.Glob() requires / for the separator, regardless of OS.
+		dirnames, err := fs.Glob(scope.FS(), filepath.ToSlash(req))
 		if err != nil {
 			results = append(results, FindSitePackagesResult{req, "", err})
 		} else if len(dirnames) == 0 {
