@@ -319,6 +319,7 @@ func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool, execPython 
 			// fs.Glob() requires / for the separator, regardless of OS.
 			found, _ := fs.Glob(scope.FS(), "conda-meta/python-*.json")
 			for _, relfile := range found {
+				relfile = filepath.FromSlash(relfile)
 				if data, err := scope.ReadFile(relfile); err == nil {
 					var fields struct {
 						Name    string `json:"name"`
