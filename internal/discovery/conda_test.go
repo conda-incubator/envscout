@@ -40,7 +40,7 @@ func TestFindRecognizesEnvironmentAndHistory(t *testing.T) {
 	}
 	got := report.Environments[0]
 	if got.Name != "research" || got.Path != env || got.Revision == nil || *got.Revision != 1 {
-		t.Fatalf("unexpected environment: %+v", got)
+		t.Fatalf("unexpected environment:\n%s", toJSON(got))
 	}
 	if len(report.Roots) != 2 || report.Roots[0] != root {
 		t.Fatalf("requested roots not preserved in order: %+v", report.Roots)

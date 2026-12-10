@@ -12,8 +12,8 @@ func writeVenvCfg(t *testing.T, prefix, data string) {
 	writeFile(t, filepath.Join(prefix, "pyvenv.cfg"), data)
 }
 
-func kindsByPath(report Report) map[string]string {
-	got := map[string]string{}
+func kindsByPath(report Report) map[string]EnvKind {
+	got := map[string]EnvKind{}
 	for _, env := range report.Environments {
 		got[env.Path] = env.Kind
 	}
@@ -218,7 +218,7 @@ func TestFindMixedCondaUvPoetryVenvsIsolated(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := kindsByPath(report)
-	want := map[string]string{condaEnv: KindConda, uvVenv: KindVenv, poetryVenv: KindVenv}
+	want := map[string]EnvKind{condaEnv: KindConda, uvVenv: KindVenv, poetryVenv: KindVenv}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

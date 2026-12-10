@@ -118,13 +118,13 @@ func TestFindVerboseDoesNotHideInputOrRootFailures(t *testing.T) {
 func TestFindEnvironmentSummary(t *testing.T) {
 	for _, test := range []struct {
 		name  string
-		kinds []string
+		kinds []discovery.EnvKind
 		want  string
 	}{
 		{"empty", nil, "Summary: 0 environments found (0 conda, 0 venv)\n"},
-		{"conda only", []string{discovery.KindConda}, "Summary: 1 environments found (1 conda, 0 venv)\n"},
-		{"venv only", []string{discovery.KindVenv, discovery.KindVenv}, "Summary: 2 environments found (0 conda, 2 venv)\n"},
-		{"mixed", []string{discovery.KindConda, discovery.KindVenv, discovery.KindConda}, "Summary: 3 environments found (2 conda, 1 venv)\n"},
+		{"conda only", []discovery.EnvKind{discovery.KindConda}, "Summary: 1 environments found (1 conda, 0 venv)\n"},
+		{"venv only", []discovery.EnvKind{discovery.KindVenv, discovery.KindVenv}, "Summary: 2 environments found (0 conda, 2 venv)\n"},
+		{"mixed", []discovery.EnvKind{discovery.KindConda, discovery.KindVenv, discovery.KindConda}, "Summary: 3 environments found (2 conda, 1 venv)\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cmd := New()
