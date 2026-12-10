@@ -240,11 +240,16 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 	env.Executable = m.getExecutable(version)
 
 	// Set the site-packages.
-	found := findSitePackages(scope, version, env.Kind)
-	if len(found) == 0 {
+	var site string
+	for _, res := range findSitePackages(scope, version, env.Kind) {
+		if res.Path != "" {
+			site = res.Path
+			env.SitePackages = filepath.Join(env.Prefix, site)
+			break
+		}
+	}
+	if site == "" {
 		env.SitePackages = getSitePackages(env.Prefix, version)
-	} else {
-		env.SitePackages = filepath.Join(env.Prefix, found[0])
 	}
 
 	// Fill in missing timestamps.
@@ -555,35 +560,57 @@ func extractVersionExeName(filename string) string {
 	return name
 }
 
+// FindSitePackagesResult contains a result from calling findSitePackages.
+type FindSitePackagesResult struct {
+	Req  string
+	Path string
+	Err  error
+}
+
 // findSitePackages returns the on-disk site-packages directories for the environment.
-func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []string) {
+func findSitePackages(scope *os.Root, version string, kind EnvKind) (results []FindSitePackagesResult) {
+	numFound := 0
+	request := func(req string) {
+		dirnames, err := fs.Glob(scope.FS(), req)
+		if err != nil {
+			results = append(results, FindSitePackagesResult{req, "", err})
+		} else if len(dirnames) == 0 {
+			results = append(results, FindSitePackagesResult{req, "", nil})
+		} else {
+			for _, dirname := range dirnames {
+				results = append(results, FindSitePackagesResult{req, dirname, nil})
+				numFound += 1
+			}
+		}
+	}
 	// Try the standard location first.
 	site := getSitePackages("", version)
 	if site != "" {
-		found, _ := fs.Glob(scope.FS(), site)
-		siteDirs = append(siteDirs, found...)
+		request(site)
 	}
 	// Fall back to matching any version, if applicable.
-	if len(siteDirs) == 0 {
+	if numFound == 0 {
 		if kind == KindSystem {
 			// The directory is necessarily version-specific.
 			return
 		}
 		if runtime.GOOS != "windows" {
 			for _, relfile := range []string{"lib/python*/site-packages", "lib64/python*/site-packages"} {
-				found, _ := fs.Glob(scope.FS(), relfile)
 				// There should be at most one match.
-				siteDirs = append(siteDirs, found...)
+				request(relfile)
 			}
 		}
 	}
 	// Add in some extras.
-	if len(siteDirs) > 0 {
+	if numFound > 0 {
 		if kind == KindSystem && runtime.GOOS == "linux" {
 			// Linux distros may also have one or more dist-packages dirs.
 			var name string
-			for _, found := range siteDirs {
-				name = extractVersionExeName(found)
+			for _, res := range results {
+				if res.Err != nil {
+					continue
+				}
+				name = extractVersionExeName(res.Path)
 				if name != "" {
 					break
 				}
@@ -593,12 +620,10 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []
 			}
 			if name != "" {
 				relfile := filepath.Join("/usr/local/lib", name, "dist-packages")
-				found, _ := fs.Glob(scope.FS(), relfile)
-				siteDirs = append(siteDirs, found...)
+				request(relfile)
 			}
 			// XXX Include the shared dist-packages?
-			//found, _ := fs.Glob(scope.FS(), "/usr/lib/python3/dist-packages")
-			//siteDirs = append(siteDirs, found...)
+			//request("/usr/lib/python3/dist-packages")
 		}
 	}
 	return
@@ -609,7 +634,14 @@ func findSitePackages(scope *os.Root, version string, kind EnvKind) (siteDirs []
 // is added or removed, so installing, upgrading or removing a package
 // updates it. Unreadable locations are skipped.
 func siteModified(scope *os.Root, modified time.Time, kind EnvKind) time.Time {
-	for _, site := range findSitePackages(scope, "", kind) {
+	for _, res := range findSitePackages(scope, "", kind) {
+		if res.Err != nil {
+			continue
+		}
+		site := res.Path
+		if site == "" {
+			continue
+		}
 		info, err := fs.Stat(scope.FS(), site)
 		if err != nil {
 			continue
@@ -737,7 +769,7 @@ func readVenvCfg(scope *os.Root, filename string) (baseExe string, version strin
 		} else if err != nil {
 			return "", "", err
 		}
-		defer func() { _ = scope.Close() }()
+		defer func() { _ = opened.Close() }()
 		scope = opened
 		relfile = name
 	} else if filepath.IsAbs(relfile) {
