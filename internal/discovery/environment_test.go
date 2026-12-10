@@ -166,11 +166,17 @@ func TestFindSitePackages(t *testing.T) {
 
 	// Create the standard directory.
 	env.MakeSubdir(stdRel)
-	run(env, "found", []FindSitePackagesResult{
-		{stdRel, stdRel, nil},
-		{"local/lib/python3.12/dist-packages", "", nil},
-		{"local/lib64/python3.12/dist-packages", "", nil},
-	})
+	if runtime.GOOS == "linux" {
+		run(env, "found", []FindSitePackagesResult{
+			{stdRel, stdRel, nil},
+			{"local/lib/python3.12/dist-packages", "", nil},
+			{"local/lib64/python3.12/dist-packages", "", nil},
+		})
+	} else {
+		run(env, "found", []FindSitePackagesResult{
+			{stdRel, stdRel, nil},
+		})
+	}
 }
 
 //---------------------------
