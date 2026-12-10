@@ -664,7 +664,7 @@ func siteModified(scope *os.Root, modified time.Time, kind EnvKind) time.Time {
 		if site == "" {
 			continue
 		}
-		info, err := fs.Stat(scope.FS(), site)
+		info, err := fs.Stat(scope.FS(), filepath.ToSlash(site))
 		if err != nil {
 			continue
 		}
