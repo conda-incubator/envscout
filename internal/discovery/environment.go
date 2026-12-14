@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -211,7 +210,7 @@ func (m EnvMarker) asEnv() Environment {
 }
 
 // resolveEnv returns the corresponding environment, with all info filled in.
-func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment, issues []Issue) {
+func (m EnvMarker) resolveEnv(scope *os.Root) (env Environment, issues []Issue) {
 	// We assume m.Path is normalized.
 	env = m.asEnv()
 
@@ -224,13 +223,13 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 	}
 
 	// Set the base.
-	baseExe, version, baseIssues := m.resolveBase(scope, execPython)
+	baseExe, version, baseIssues := m.resolveBase(scope)
 	issues = append(issues, baseIssues...)
 	env.Base = baseExe
 
 	// Set the version.
 	if version == "" {
-		resolvedVersion, versionIssues := m.resolveVersion(scope, true, execPython)
+		resolvedVersion, versionIssues := m.resolveVersion(scope, true)
 		issues = append(issues, versionIssues...)
 		version = resolvedVersion
 	}
@@ -263,7 +262,7 @@ func (m EnvMarker) resolveEnv(scope *os.Root, execPython bool) (env Environment,
 }
 
 // resolveBase figured out the base env python executable and version, where possible.
-func (m EnvMarker) resolveBase(scope *os.Root, execPython bool) (baseExe string, version string, issues []Issue) {
+func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, issues []Issue) {
 	envExe := ""
 	switch m.Kind {
 	case MarkerKindUnknown:
@@ -294,7 +293,7 @@ func (m EnvMarker) resolveBase(scope *os.Root, execPython bool) (baseExe string,
 	}
 
 	if baseExe == "" && envExe != "" {
-		identified, baseVersion, err := identifyBase(envExe, execPython)
+		identified, baseVersion, err := identifyBase(envExe)
 		if err != nil {
 			issues = append(issues, issueFromError(envExe, err))
 		} else {
@@ -312,7 +311,7 @@ func (m EnvMarker) resolveBase(scope *os.Root, execPython bool) (baseExe string,
 }
 
 // resolveVersion returns the environment's Python version.
-func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool, execPython bool) (version string, issues []Issue) {
+func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool) (version string, issues []Issue) {
 	switch m.Kind {
 	case MarkerKindCondaMeta:
 		if scope != nil {
@@ -347,18 +346,8 @@ func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool, execPython 
 
 	if version == "" {
 		exe := m.getExecutable("")
-		if execPython {
-			cliVersion, err := getVersionFromCLI(exe)
-			if err != nil {
-				issues = append(issues, issueFromError(exe, err))
-			} else {
-				version = cliVersion
-			}
-		}
-		if version == "" {
-			name := extractVersionExeName(exe)
-			version, _ = getVersionFromCommonFiles(scope, name, m.Kind.AsEnvKind())
-		}
+		name := extractVersionExeName(exe)
+		version, _ = getVersionFromCommonFiles(scope, name, m.Kind.AsEnvKind())
 	}
 
 	return
@@ -699,26 +688,6 @@ func isSystemInstallation(exe string) bool {
 	}
 }
 
-// getVersionFromCLI runs the given python executable and returns its version.
-func getVersionFromCLI(exe string) (string, error) {
-	if exe == "" {
-		// XXX Fail?
-		return "", nil
-	}
-	// Run "Python -V".
-	cmd := exec.Command(exe, "-V")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", nil
-	}
-	for _, value := range strings.Fields(string(out)) {
-		if value[0] >= '0' && value[0] <= '9' {
-			return value, nil
-		}
-	}
-	return "", nil
-}
-
 // getVersionFromCommonFiles reads standard files looking for the Python version.
 func getVersionFromCommonFiles(scope *os.Root, name string, kind EnvKind) (version string, err error) {
 	// XXX Figure it out some other way.  That might include scanning
@@ -728,47 +697,13 @@ func getVersionFromCommonFiles(scope *os.Root, name string, kind EnvKind) (versi
 
 // identifyBase runs the given python executable and returns its version
 // and base env executable.
-func identifyBase(exe string, execPython bool) (baseExe string, version string, err error) {
+func identifyBase(exe string) (baseExe string, version string, err error) {
 	if exe == "" {
 		// XXX Fail?
 		return "", "", nil
-	}
-	if execPython {
-		baseExe, version, err = getBaseFromCLI(exe)
-		if err == nil {
-			return
-		}
 	}
 	// XXX Figure it out some other way?
 	return "", "", nil
-}
-
-// getBaseFromCLI runs the given python executable and returns its version
-// and base env executable.
-func getBaseFromCLI(exe string) (baseExe string, version string, err error) {
-	if exe == "" {
-		// XXX Fail?
-		return "", "", nil
-	}
-	// Ask the Python executable.
-	cmd := exec.Command(exe, "-c", "import sys; print(sys.base_prefix, sys.version, sep='|;')")
-	line, err := cmd.Output()
-	if err != nil {
-		return "", "", nil
-	}
-	// We don't check if it exists.  The caller can do that.
-	parts := strings.Split(string(line), "|;")
-	if len(parts) != 2 {
-		// XXX Fail?
-		return "", "", nil
-	}
-	basePrefix, versionStr := parts[0], parts[1]
-	version = strings.Fields(versionStr)[0]
-	name := extractVersionExeName(exe)
-	if name == "" && version != "" {
-		name = getVersionExeName(version, "", "")
-	}
-	return getGlobalExe(basePrefix, name), version, nil
 }
 
 // readVenvCfg reads the given pyvenv.cfg file and returns the contained
