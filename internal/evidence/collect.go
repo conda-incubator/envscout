@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/conda-incubator/envscout/internal/imageinput"
+	"github.com/conda-incubator/envscout/internal/progress"
 )
 
 // Collect gathers evidence for one source. It performs no signal handling,
@@ -70,7 +71,10 @@ func collectArchive(ctx context.Context, input, platform string, req Request) (S
 	if err != nil {
 		return snapshot, err
 	}
+	updates := progress.FromContext(ctx)
+	updates.Count(progress.Inspection, 0, 1)
 	target, err := CollectImage(ctx, loaded, req)
+	updates.Count(progress.Inspection, 1, 1)
 	if target.ID != "" {
 		snapshot.Targets = append(snapshot.Targets, target)
 	}

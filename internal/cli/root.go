@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/conda-incubator/envscout/internal/discovery"
+	"github.com/conda-incubator/envscout/internal/progress"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -23,6 +24,7 @@ type commandOptions struct {
 	verbose     bool
 	excludes    []string
 	outputDir   string
+	progress    string
 	oscProgress string
 	debug       bool
 }
@@ -35,7 +37,7 @@ func New() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	opts := &commandOptions{source: "dir", format: "text", outputDir: "sboms", oscProgress: "auto"}
+	opts := &commandOptions{source: "dir", format: "text", outputDir: "sboms", progress: "auto", oscProgress: "auto"}
 	flags := root.PersistentFlags()
 	flags.Var(newEnumValue(&opts.source, "dir", "oci-archive"), "source", "input source: dir or oci-archive (offline)")
 	flags.Var(newEnumValue(&opts.format, "text", "json"), "format", "output format: text or json")
@@ -44,6 +46,7 @@ func New() *cobra.Command {
 	flags.BoolVar(&opts.verbose, "verbose", false, "show individual discovery and inspection diagnostics (find and lint)")
 	flags.StringArrayVar(&opts.excludes, "exclude", nil, "exclude folders from discovery by glob (repeatable; quote patterns)")
 	flags.StringVar(&opts.outputDir, "output-dir", opts.outputDir, "directory for SBOM output (scan only)")
+	flags.Var(newEnumValue(&opts.progress, "auto", "json"), "progress", "progress mode: auto (terminal) or json (stderr)")
 	flags.Var(newEnumValue(&opts.oscProgress, "auto", "7501", "94", "none"), "osc-progress", "terminal progress protocol: auto, 7501, 94, or none")
 	flags.BoolVar(&opts.debug, "debug", false, "show terminal progress selection diagnostics on stderr")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return inputError(err) })
@@ -58,6 +61,10 @@ func New() *cobra.Command {
 		ctx, err := discovery.WithExclusions(cmd.Context(), opts.excludes)
 		if err != nil {
 			return inputError(err)
+		}
+		if opts.progress == "json" {
+			cmd.SetContext(progress.WithReporter(ctx, jsonProgress(cmd.ErrOrStderr())))
+			return nil
 		}
 		cmd.SetContext(ctx)
 		osc, err := newOSCProgress(cmd, opts)
@@ -125,6 +132,7 @@ func findCommand(opts *commandOptions) *cobra.Command {
 // Both discovery entry points are context-aware and return partial reports with
 // the cancellation error.
 func findLocal(ctx context.Context, roots []string) (discovery.Report, error) {
+	progress.FromContext(ctx).Start(progress.Discovery)
 	if len(roots) > 0 {
 		return discovery.Find(ctx, roots, true)
 	}

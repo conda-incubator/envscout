@@ -9,7 +9,7 @@ flowchart LR
     OCI["OCI archive and explicit platform"] -->|read| App
     App -->|scan| SBOM["CycloneDX SBOM files"]
     App -->|results and issues| Report["Text or JSON report"]
-    App -->|interactive directory find, scan or lint| Terminal["Progress; optional OSC status for scan or lint"]
+    App -->|stderr| Terminal["Interactive progress and optional OSC, or prefixed JSON progress"]
 ```
 
 Arrows show information flow, not dependencies or execution order.
@@ -45,7 +45,7 @@ Boxes show Go packages or groups in one process with linked libraries, not servi
 
 | Package / group | Code | Responsibility and libraries |
 | --- | --- | --- |
-| Entry point / CLI | [`cmd/envscout`](../cmd/envscout), [`internal/cli`](../internal/cli) | Signals, flags, timeout, orchestration, rendering and exit codes; Cobra. Text/OSC progress stays here, separate from reports. |
+| Entry point / CLI | [`cmd/envscout`](../cmd/envscout), [`internal/cli`](../internal/cli) | Signals, flags, timeout, orchestration, rendering and exit codes; Cobra. Text, OSC and JSON progress rendering stays here, separate from reports. |
 | Discovery | [`internal/discovery`](../internal/discovery) | Bounded known-location hints or explicit-root traversal; conda/venv markers, exclusions and scope issues. fastwalk for host traversal. |
 | OCI adapter | [`internal/imageinput`](../internal/imageinput) | Load one archive/platform, expose identity, final filesystem and layers, and own staging cleanup; stereoscope. |
 | Inventory | [`internal/inventory`](../internal/inventory) | Offline Syft cataloging and CycloneDX output; pure canonical conda document parsing shared by evidence, with resolver-based record access retained for images. |
@@ -123,5 +123,6 @@ To add or improve a rule:
 - Evidence carries coverage. Read failures, limits and cancellation retain positives and report gaps, not a clean result.
 - Host/image access, links, caches and layers have distinct semantics. Exclusions affect discovery, not selected package contents or whole-image cataloging.
 - Text/JSON reports, including inspection issues, use stdout; operational warnings, debug output and progress use stderr. OSC percentages require known directory scan/lint totals, never discovery.
+- With `--progress=json`, an optional [context reporter](../internal/progress/progress.go) carries phase changes and attempt counts from orchestration. Only the CLI encodes the stderr stream. It replaces terminal progress and does not determine the operation result.
 
 Update responsibilities and workflows, not struct lists. Keep proposed integrations separate; record significant boundary decisions in short ADRs. See the [CLI guide](../README.md) for commands and limits, and [Go's module layout guidance](https://go.dev/doc/modules/layout) for `cmd/` and `internal/`.

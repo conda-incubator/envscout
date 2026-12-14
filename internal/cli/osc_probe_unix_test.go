@@ -25,11 +25,17 @@ func answerOSCQuery(master, slave *os.File, reply string, cancel context.CancelF
 			return errors.New("OSC query was not written")
 		}
 		ready, err := unix.Poll([]unix.PollFd{{Fd: int32(master.Fd()), Events: unix.POLLIN}}, max(1, int(remaining/time.Millisecond)))
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
 		if err != nil || ready == 0 {
 			return fmt.Errorf("OSC query read: %v", err)
 		}
 		var char [1]byte
 		n, err := unix.Read(int(master.Fd()), char[:])
+		if errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) {
+			continue
+		}
 		if err != nil || n == 0 {
 			return fmt.Errorf("OSC query read: %v", err)
 		}
