@@ -2,7 +2,6 @@ package discovery
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -314,25 +313,8 @@ func (m EnvMarker) resolveBase(scope *os.Root) (baseExe string, version string, 
 func (m EnvMarker) resolveVersion(scope *os.Root, baseResolved bool) (version string, issues []Issue) {
 	switch m.Kind {
 	case MarkerKindCondaMeta:
-		if scope != nil {
-			// fs.Glob() requires / for the separator, regardless of OS.
-			found, _ := fs.Glob(scope.FS(), "conda-meta/python-*.json")
-			for _, relfile := range found {
-				relfile = filepath.FromSlash(relfile)
-				if data, err := scope.ReadFile(relfile); err == nil {
-					var fields struct {
-						Name    string `json:"name"`
-						Version string `json:"version"`
-					}
-					if err := json.Unmarshal(data, &fields); err == nil {
-						if fields.Name == "python" {
-							version = fields.Version
-							break
-						}
-					}
-				}
-			}
-		}
+		// Per internal/discovery/doc.go, we can't get the vesion from
+		// conda-meta/python-*.json, since it is a "package record".
 	case MarkerKindVenvCfg:
 		if scope != nil && !baseResolved {
 			_, cfgVersion, err := readVenvCfg(scope, pyvenvMarker)
