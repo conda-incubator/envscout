@@ -11,6 +11,7 @@ import (
 
 	"github.com/conda-incubator/envscout/internal/evidence"
 	policy "github.com/conda-incubator/envscout/internal/lint"
+	"github.com/conda-incubator/envscout/internal/progress"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -116,6 +117,7 @@ func runLint(cmd *cobra.Command, opts *commandOptions, flags *lintFlags, inputs 
 	if err := stopProgress(); err != nil {
 		return errors.Join(lintOutput(err), collectErr, ctx.Err())
 	}
+	progress.FromContext(ctx).Start(progress.Evaluation)
 	report := policy.Evaluate(snapshot, effective, time.Now().UTC())
 	if err := lintOutput(renderLint(cmd.OutOrStdout(), report, opts.format, opts.noColor, opts.verbose)); err != nil {
 		return err

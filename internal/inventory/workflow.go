@@ -9,6 +9,7 @@ import (
 
 	"github.com/conda-incubator/envscout/internal/discovery"
 	"github.com/conda-incubator/envscout/internal/imageinput"
+	workprogress "github.com/conda-incubator/envscout/internal/progress"
 )
 
 // Status values reported by ScanReport and ImageReport.
@@ -71,6 +72,8 @@ func Scan(ctx context.Context, roots []string, outputDir string) (report ScanRep
 		report.TotalDuration = time.Since(started)
 		return report, fmt.Errorf("resolve output directory: %w", err)
 	}
+	updates := workprogress.FromContext(ctx)
+	updates.Start(workprogress.Discovery)
 	discovered, err := discovery.Find(ctx, roots, true)
 	report.Discovery = discovered
 	report.DiscoveryDuration = time.Since(started)
@@ -78,9 +81,11 @@ func Scan(ctx context.Context, roots []string, outputDir string) (report ScanRep
 		report.TotalDuration = time.Since(started)
 		return report, err
 	}
+	total := len(discovered.Environments)
+	updates.Count(workprogress.SBOM, 0, total)
 	progress := progressFrom(ctx)
 	if progress != nil {
-		progress.Total.Store(uint64(len(discovered.Environments)))
+		progress.Total.Store(uint64(total))
 		progress.Started.Store(true)
 	}
 	for _, env := range discovered.Environments {
@@ -124,6 +129,7 @@ func Scan(ctx context.Context, roots []string, outputDir string) (report ScanRep
 			progress.Active.Store(0)
 			progress.ActiveStarted.Store(0)
 		}
+		updates.Count(workprogress.SBOM, len(report.Observations), total)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return finishScan(ctx, report, started, ctxErr)
 		}
@@ -217,6 +223,8 @@ func InspectImage(ctx context.Context, input, platform, outputDir string) (repor
 	report.Image = loaded.Identity
 	report.LoadDuration = time.Since(started)
 
+	updates := workprogress.FromContext(ctx)
+	updates.Start(workprogress.Discovery)
 	found, err := discovery.FindImage(ctx, loaded.Image, true)
 	report.Report = found
 	if err != nil {
@@ -225,7 +233,9 @@ func InspectImage(ctx context.Context, input, platform, outputDir string) (repor
 
 	var scanErr error
 	if absOutput != "" {
+		updates.Count(workprogress.SBOM, 0, 1)
 		result, writeErr := WriteImage(ctx, loaded.Image, input, absOutput)
+		updates.Count(workprogress.SBOM, 1, 1)
 		if writeErr != nil {
 			scanErr = writeErr
 			report.ScanError = writeErr.Error()

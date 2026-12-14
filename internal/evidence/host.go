@@ -18,6 +18,7 @@ import (
 
 	"github.com/conda-incubator/envscout/internal/discovery"
 	"github.com/conda-incubator/envscout/internal/inventory"
+	workprogress "github.com/conda-incubator/envscout/internal/progress"
 )
 
 // FileID returns a file URL for filename without resolving relative paths.
@@ -59,6 +60,8 @@ func CollectHost(ctx context.Context, roots []string, req Request) (Snapshot, er
 	if err := ctx.Err(); err != nil {
 		return snapshot, err
 	}
+	updates := workprogress.FromContext(ctx)
+	updates.Start(workprogress.Discovery)
 	if len(req.Capabilities) == 0 && len(req.VirtualenvCapabilities) == 0 {
 		seen := make(map[string]bool)
 		for _, input := range roots {
@@ -90,7 +93,8 @@ func CollectHost(ctx context.Context, roots []string, req Request) (Snapshot, er
 		snapshot.Inspection.AccessErrors++
 	}
 	progress := progressFrom(ctx)
-	recorder := inspectionRecorder{summary: snapshot.Inspection, progress: progress}
+	recorder := inspectionRecorder{summary: snapshot.Inspection, progress: progress, updates: updates}
+	updates.Count(workprogress.Inspection, 0, snapshot.Inspection.Found)
 	if progress != nil {
 		progress.Total.Store(uint64(len(report.Environments)))
 		progress.Started.Store(true)
