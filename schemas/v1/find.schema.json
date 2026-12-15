@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/find.schema.json",
+  "title": "EnvScout local find report",
+  "description": "Stdout from local find --format=json, with or without --lockfiles.",
+  "$ref": "common.schema.json#/$defs/localDiscovery",
+  "properties": {
+    "environments": {"items": {"$ref": "#/$defs/lockfileAssociation"}}
+  },
+  "$defs": {
+    "basis": {
+      "enum": ["declared", "layout"],
+      "description": "A project link declared by the environment, or a recognized filesystem layout."
+    },
+    "lockfileAssociation": {
+      "properties": {
+        "has_associated_lockfile": {
+          "type": ["boolean", "null"],
+          "description": "True for one qualifying lockfile, false only when a supported project was identified and all applicable lockfile names were absent, null for unknown or ambiguous. Omitted without --lockfiles. Does not imply installation provenance or agreement."
+        },
+        "lockfile_path": {"type": "string", "minLength": 1, "description": "Absolute path to the single qualifying lockfile."},
+        "lockfile_basis": {"$ref": "#/$defs/basis"},
+        "lockfile_candidates": {
+          "description": "Multiple qualifying lockfiles, deduplicated and sorted by path.",
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["path", "basis"],
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "basis": {"$ref": "#/$defs/basis"}
+            }
+          }
+        }
+      },
+      "if": {
+        "required": ["has_associated_lockfile"],
+        "properties": {"has_associated_lockfile": {"const": true}}
+      },
+      "then": {"required": ["lockfile_path", "lockfile_basis"]},
+      "else": {"properties": {"lockfile_path": false, "lockfile_basis": false}},
+      "dependentSchemas": {
+        "lockfile_candidates": {
+          "required": ["has_associated_lockfile"],
+          "properties": {"has_associated_lockfile": {"type": "null"}}
+        }
+      }
+    }
+  }
+}

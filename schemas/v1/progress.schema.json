@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/progress.schema.json",
+  "title": "EnvScout progress event v1",
+  "description": "One stderr record from --progress=json, after removing the ENVSCOUT_PROGRESS prefix. Counts are completed attempts, not successful results.",
+  "type": "object",
+  "required": ["v", "phase", "completed", "total"],
+  "properties": {
+    "v": {"const": 1},
+    "phase": {"enum": ["load", "discovery", "sbom", "inspection", "evaluation"]}
+  },
+  "oneOf": [
+    {"properties": {"completed": {"type": "null"}, "total": {"type": "null"}}},
+    {
+      "properties": {
+        "completed": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 0}
+      }
+    }
+  ]
+}

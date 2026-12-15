@@ -296,6 +296,7 @@ func TestLintRejectsLegacyRuleIDsInFlagsAndPolicy(t *testing.T) {
 }
 
 func TestLintImageMultipleRulesAndLayerRetention(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "lint")
 	archive := testimage.Archive(t,
 		[]testimage.Entry{
 			{Name: "opt/conda/conda-meta/conda.json", Data: canonicalPrefixRecord("conda", "26.7", "0")},
@@ -322,6 +323,7 @@ func TestLintImageMultipleRulesAndLayerRetention(t *testing.T) {
 	if !strings.Contains(output, `"compressed_digest"`) || !strings.Contains(output, `"diff_id"`) {
 		t.Fatalf("retained layer missing separate digests: %s", output)
 	}
+	assertJSONContract(t, contract, output)
 	if _, err := os.Stat("sboms"); !os.IsNotExist(err) {
 		t.Fatal("image lint wrote SBOM")
 	}
@@ -332,6 +334,7 @@ func TestLintImageMultipleRulesAndLayerRetention(t *testing.T) {
 }
 
 func TestLintConfigSuppressionsAndInspectionFailures(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "lint")
 	prefix := lintFixture(t, 12)
 	config := filepath.Join(t.TempDir(), "policy.json")
 	data, err := json.Marshal(map[string]any{"version": 1, "fail_on": "info", "suppressions": []map[string]string{{"rule": "ENV001", "target": evidence.FileID(prefix), "reason": "accepted iterative development"}}})
@@ -345,10 +348,12 @@ func TestLintConfigSuppressionsAndInspectionFailures(t *testing.T) {
 	if err != nil || !strings.Contains(output, `"status": "suppressed"`) {
 		t.Fatalf("exact suppression ignored: %v %s", err, output)
 	}
+	assertJSONContract(t, contract, output)
 	output, err = executeLint(t, "--format", "json", "--fail-on", "none", "not-present")
 	if ExitCode(err) != 2 || !json.Valid([]byte(output)) {
 		t.Fatalf("inspection error bypassed: %v %s", err, output)
 	}
+	assertJSONContract(t, contract, output)
 }
 
 type failedLintWriter struct{}
@@ -371,6 +376,7 @@ func TestLintOutputErrorAndCancellation(t *testing.T) {
 	if ExitCode(cmd.ExecuteContext(ctx)) != 130 || !json.Valid(output.Bytes()) {
 		t.Fatalf("cancelled lint: %s", output.String())
 	}
+	assertJSONContract(t, jsonContract(t, loadJSONContracts(t), "lint"), output.String())
 }
 
 func TestLintTimeoutReturnsInspectionFailure(t *testing.T) {

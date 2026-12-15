@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/lint.schema.json",
+  "title": "EnvScout lint report",
+  "description": "Stdout from `lint --format=json`, for local directory and OCI archive targets, including cancelled and partial runs. Rule catalogue metadata is not embedded; join `findings[].rule_id` and `outcomes[].rule_id` against lint-rules.schema.json. Unknown properties are allowed so consumers tolerate additive fields; no rule IDs, profile names, capability names or ruleset versions are frozen here.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "tool",
+    "tool_version",
+    "ruleset_version",
+    "profile_version",
+    "profile",
+    "source",
+    "started_at",
+    "evaluated_at",
+    "config_digest",
+    "policy",
+    "targets",
+    "outcomes",
+    "outcome_counts",
+    "findings",
+    "issues",
+    "suppression_notes",
+    "status",
+    "limits"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Wire contract version of this report; 4 adds per-instance next actions."
+    },
+    "tool": {"type": "string", "minLength": 1},
+    "tool_version": {"type": "string", "minLength": 1},
+    "ruleset_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque ruleset identifier. It changes whenever rule identities or predicates change, so do not treat any value as stable."
+    },
+    "profile_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque version of the lint profile definitions."
+    },
+    "profile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Effective profile name. New profiles may be added, so the set is not enumerated."
+    },
+    "source": {
+      "enum": ["dir", "oci-archive"],
+      "description": "Evidence source. Local reports use dir; image reports use oci-archive."
+    },
+    "runtime_prefix": {
+      "type": "string",
+      "description": "Runtime prefix asserted by --runtime-prefix. Omitted when unset."
+    },
+    "project": {
+      "type": "string",
+      "description": "Project association asserted by --project. Omitted when unset."
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC collection start time."
+    },
+    "evaluated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC evaluation time."
+    },
+    "config_digest": {
+      "type": "string",
+      "description": "Digest of the effective policy plus execution inputs, in sha256:<hex> form."
+    },
+    "policy": {"$ref": "#/$defs/policy"},
+    "targets": {
+      "type": "array",
+      "description": "One projection per inspected target, sorted by ID. Empty only for a synthetic snapshot.",
+      "items": {"$ref": "#/$defs/target"}
+    },
+    "outcomes": {
+      "type": "array",
+      "description": "Per-rule, per-target results, sorted by target then rule ID. Disabled and not-applicable rules appear only in outcome_counts.",
+      "items": {"$ref": "#/$defs/outcome"}
+    },
+    "outcome_counts": {"$ref": "#/$defs/outcomeCounts"},
+    "findings": {
+      "type": "array",
+      "description": "Bounded by limits.findings, sorted by target, rule ID then fingerprint. Suppressed findings remain listed and carry a suppression object.",
+      "items": {"$ref": "#/$defs/finding"}
+    },
+    "issues": {
+      "type": "array",
+      "description": "Collection, coverage and policy issues. Any issue makes status incomplete.",
+      "items": {"$ref": "#/$defs/issue"}
+    },
+    "suppression_notes": {
+      "type": "array",
+      "description": "Configured suppressions that expired or matched no finding.",
+      "items": {"$ref": "#/$defs/suppressionNote"}
+    },
+    "status": {
+      "enum": ["completed", "incomplete", "failed"],
+      "description": "Evaluation outcome. A cancelled run reports the targets and coverage it collected, then exits 130; it is not a separate document shape."
+    },
+    "limits": {
+      "type": "object",
+      "required": ["evidence_samples", "findings"],
+      "properties": {
+        "evidence_samples": {"type": "integer", "minimum": 0},
+        "findings": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    },
+    "inspection": {
+      "description": "Local discovery counters, independent of rule findings. Present only for local directory collection.",
+      "type": "object",
+      "required": ["found", "inspected", "failed", "access_errors", "discovery_issues"],
+      "properties": {
+        "found": {"type": "integer", "minimum": 0},
+        "inspected": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "access_errors": {"type": "integer", "minimum": 0},
+        "discovery_issues": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "policy": {
+      "description": "Effective policy, normalized over every registered rule. Omitted settings are absent, not null.",
+      "type": "object",
+      "required": ["version", "profile", "fail_on", "rules"],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Policy file format version; currently 1."
+        },
+        "profile": {"type": "string", "minLength": 1},
+        "fail_on": {
+          "enum": ["error", "warning", "info", "none"],
+          "description": "Failure threshold. none disables threshold failure."
+        },
+        "rules": {
+          "type": "object",
+          "description": "Effective settings keyed by rule ID. Rule IDs are not frozen.",
+          "additionalProperties": {"$ref": "#/$defs/ruleOptions"}
+        },
+        "suppressions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/suppression"}
+        }
+      },
+      "additionalProperties": true
+    },
+    "ruleOptions": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "severity": {"$ref": "#/$defs/severity"},
+        "revision_threshold": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    },
+    "severity": {
+      "enum": ["info", "warning", "error"],
+      "description": "Finding severity. The none threshold value is valid only for fail_on."
+    },
+    "suppression": {
+      "type": "object",
+      "required": ["rule", "reason"],
+      "properties": {
+        "rule": {"type": "string", "minLength": 1},
+        "target": {"type": "string", "minLength": 1},
+        "path": {"type": "string", "minLength": 1},
+        "fingerprint": {"type": "string", "minLength": 1},
+        "reason": {"type": "string"},
+        "expires": {
+          "type": "string",
+          "format": "date",
+          "description": "Inclusive UTC expiry date."
+        }
+      },
+      "additionalProperties": true
+    },
+    "target": {
+      "type": "object",
+      "required": ["id", "kind", "input", "prefix_count", "coverage", "issues"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["dir", "oci-archive"]},
+        "input": {"type": "string", "minLength": 1},
+        "roots": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Supplied scope roots, sorted. Omitted for image targets."
+        },
+        "image": {"$ref": "#/$defs/image"},
+        "prefix_count": {"type": "integer", "minimum": 0},
+        "runtime_prefix": {"type": "string"},
+        "coverage": {
+          "description": "Per-capability coverage state. Capability names are not frozen and new ones may appear. Null only for a synthetic target; collected targets always carry an object.",
+          "type": ["object", "null"],
+          "additionalProperties": {"type": "string"}
+        },
+        "issues": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/issue"}
+        }
+      },
+      "additionalProperties": true
+    },
+    "image": {
+      "description": "OCI image identity. Present only for oci-archive targets.",
+      "type": "object",
+      "required": ["source", "input", "manifest_digest", "config_digest", "os", "architecture"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "input": {"type": "string", "minLength": 1},
+        "manifest_digest": {"type": "string", "minLength": 1},
+        "config_digest": {"type": "string", "minLength": 1},
+        "os": {"type": "string", "minLength": 1},
+        "architecture": {"type": "string", "minLength": 1},
+        "variant": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": true
+    },
+    "issue": {
+      "type": "object",
+      "required": ["capability", "path", "message"],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "description": "Capability or subsystem that reported the issue, such as a coverage capability, evaluation or policy. Not frozen."
+        },
+        "path": {
+          "type": "string",
+          "description": "Affected path or target ID. Empty for issues that apply to the whole run."
+        },
+        "message": {"type": "string"},
+        "access_denied": {
+          "type": "boolean",
+          "description": "True only when a permission error prevented inspection. Omitted otherwise."
+        }
+      },
+      "additionalProperties": true
+    },
+    "outcome": {
+      "type": "object",
+      "required": ["rule_id", "target", "status", "subject_count"],
+      "properties": {
+        "rule_id": {"type": "string", "minLength": 1},
+        "target": {"type": "string", "minLength": 1},
+        "status": {
+          "enum": ["pass", "finding", "unknown", "not_applicable", "disabled", "unavailable", "suppressed"],
+          "description": "pass is an evidence-backed all-clear; unknown means absent evidence was not established; suppressed means the finding exists but every observation was suppressed."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the rule could not decide, or why it is unavailable. Omitted for decided outcomes."
+        },
+        "subject_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    },
+    "outcomeCounts": {
+      "description": "Totals for every final and skipped status. All keys are always present.",
+      "type": "object",
+      "required": ["pass", "finding", "unknown", "not_applicable", "disabled", "unavailable", "suppressed"],
+      "properties": {
+        "pass": {"type": "integer", "minimum": 0},
+        "finding": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "integer", "minimum": 0},
+        "not_applicable": {"type": "integer", "minimum": 0},
+        "disabled": {"type": "integer", "minimum": 0},
+        "unavailable": {"type": "integer", "minimum": 0},
+        "suppressed": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": {"type": "integer"}
+    },
+    "finding": {
+      "type": "object",
+      "required": ["rule_id", "target", "severity", "message", "evidence", "fingerprint"],
+      "properties": {
+        "rule_id": {"type": "string", "minLength": 1},
+        "target": {"type": "string", "minLength": 1},
+        "severity": {"$ref": "#/$defs/severity"},
+        "message": {"type": "string"},
+        "next": {
+          "type": "string",
+          "description": "Per-instance remediation command or advice that overrides the rule catalogue recommendation. Omitted when the catalogue recommendation applies unchanged."
+        },
+        "evidence": {"$ref": "#/$defs/evidence"},
+        "fingerprint": {
+          "type": "string",
+          "description": "Stable hex digest for this instance, used by suppressions. Its width and derivation are an implementation detail."
+        },
+        "suppression": {
+          "description": "The configured suppression that silenced this finding. Present only while suppressed.",
+          "$ref": "#/$defs/suppression"
+        }
+      },
+      "additionalProperties": true
+    },
+    "evidence": {
+      "description": "Bounded, per-group evidence. Counts and byte sizes describe every observed artifact in the group, not just the sampled ones.",
+      "type": "object",
+      "required": ["paths", "locations", "samples", "count"],
+      "properties": {
+        "paths": {
+          "description": "Observed paths in this evidence group. Null only for a synthetic finding.",
+          "type": ["array", "null"],
+          "items": {"type": "string"}
+        },
+        "locations": {
+          "description": "Target-scoped location URIs for paths, as file:// or image reference plus fragment.",
+          "type": ["array", "null"],
+          "items": {"type": "string"}
+        },
+        "samples": {
+          "description": "Displayed artifacts, capped by limits.evidence_samples.",
+          "type": ["array", "null"],
+          "items": {"$ref": "#/$defs/sample"}
+        },
+        "count": {"type": "integer", "minimum": 0},
+        "payload_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Logical payload bytes in the group. Not reclaimable savings."
+        },
+        "byte_unit": {
+          "type": "string",
+          "description": "Free-text qualification of payload_bytes; the wording may change."
+        },
+        "revision": {"type": "integer", "minimum": 0},
+        "revision_threshold": {"type": "integer", "minimum": 0},
+        "tooling_prefixes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "app_prefixes": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "runtime_prefix": {"type": "string"},
+        "runtime_uses_tooling": {"type": "boolean"},
+        "cache_linked": {"type": "boolean"},
+        "link_coverage": {
+          "type": "string",
+          "description": "Coverage state of cache link dependencies for this observation."
+        },
+        "project": {"$ref": "#/$defs/project"},
+        "notes": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      },
+      "additionalProperties": true
+    },
+    "sample": {
+      "description": "One displayed artifact.",
+      "type": "object",
+      "required": ["path", "kind"],
+      "properties": {
+        "path": {"type": "string"},
+        "kind": {"type": "string", "description": "Observed artifact kind. Not frozen."},
+        "payload_bytes": {"type": "integer", "minimum": 0},
+        "layer": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based image layer index. Omitted for local artifacts."
+        },
+        "diff_id": {"type": "string", "description": "Uncompressed layer digest. Omitted for local artifacts."},
+        "compressed_digest": {"type": "string", "description": "Compressed blob digest. Omitted for local artifacts."},
+        "compressed_layer_bytes": {"type": "integer", "minimum": 0},
+        "reference": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "project": {
+      "description": "Local project association recorded for a finding. Never asserted as installation provenance.",
+      "type": "object",
+      "required": ["path", "associated"],
+      "properties": {
+        "path": {"type": "string"},
+        "associated": {"type": "boolean"},
+        "lock_path": {"type": "string"},
+        "reason": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "suppressionNote": {
+      "type": "object",
+      "required": ["index", "rule", "status", "reason"],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based position in policy.suppressions."
+        },
+        "rule": {"type": "string", "minLength": 1},
+        "status": {"enum": ["expired", "unused"]},
+        "reason": {"type": "string"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

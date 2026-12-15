@@ -188,6 +188,7 @@ func TestScanJSONPartialFailureRendersBeforeError(t *testing.T) {
 	if err == nil || ExitCode(err) != 1 {
 		t.Fatalf("partial scan should exit 1: %v", err)
 	}
+	assertJSONContract(t, jsonContract(t, loadJSONContracts(t), "scan"), stdout)
 	var report struct {
 		Status       string `json:"status"`
 		Observations []struct {
@@ -297,6 +298,7 @@ func TestDeadlineInLintIsStructuredInspectionFailure(t *testing.T) {
 	if ExitCode(err) != 2 || !json.Valid([]byte(stdout)) {
 		t.Fatalf("deadline lint: exit %d, output %s", ExitCode(err), stdout)
 	}
+	assertJSONContract(t, jsonContract(t, loadJSONContracts(t), "lint"), stdout)
 }
 
 type failingWriter struct{}
@@ -342,6 +344,7 @@ func (c *countdownContext) Err() error {
 // the environment is recorded, and that run keeps the environment in valid JSON
 // with exit 130.
 func TestFindCancelledMidWalkKeepsPartialReport(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "find")
 	root := condaRoot(t)
 	for limit := 1; limit < 500; limit++ {
 		ctx := &countdownContext{Context: context.Background(), limit: limit}
@@ -355,6 +358,7 @@ func TestFindCancelledMidWalkKeepsPartialReport(t *testing.T) {
 		if !strings.Contains(stdout, `"has_associated_lockfile": null`) {
 			t.Fatalf("unchecked association missing from partial report: %s", stdout)
 		}
+		assertJSONContract(t, contract, stdout)
 		return
 	}
 	t.Fatal("no call budget produced a cancelled walk holding the discovered environment")
@@ -437,6 +441,7 @@ func TestOutputDirRejectedOutsideScan(t *testing.T) {
 }
 
 func TestBadRootTextIsSilentJSONIsStructured(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "scan")
 	missing := filepath.Join(t.TempDir(), "missing-root")
 	t.Chdir(t.TempDir())
 	stdout, _, err := runCLI(t, context.Background(), "scan", missing)
@@ -445,12 +450,15 @@ func TestBadRootTextIsSilentJSONIsStructured(t *testing.T) {
 	}
 	stdout, _, err = runCLI(t, context.Background(), "scan", "--format", "json", missing)
 	assertIncompleteJSON(t, stdout, err, "dir", missing)
-	if _, _, err := runCLI(t, context.Background(), "find", "--format", "json", missing); ExitCode(err) != 1 {
-		t.Fatalf("find bad root must exit 1: %v", err)
+	assertJSONContract(t, contract, stdout)
+	stdout, _, err = runCLI(t, context.Background(), "find", "--format", "json", missing)
+	if ExitCode(err) != 1 || stdout != "" {
+		t.Fatalf("find bad root must exit 1 without a report: %v\nstdout=%s", err, stdout)
 	}
 }
 
 func TestBadImageTextIsSilentJSONIsStructured(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "oci")
 	missing := filepath.Join(t.TempDir(), "missing.tar")
 	t.Chdir(t.TempDir())
 	for _, command := range []string{"find", "scan"} {
@@ -460,6 +468,7 @@ func TestBadImageTextIsSilentJSONIsStructured(t *testing.T) {
 		}
 		stdout, _, err = runCLI(t, context.Background(), command, "--source", "oci-archive", "--platform", "linux/amd64", "--format", "json", missing)
 		assertIncompleteJSON(t, stdout, err, "oci-archive", missing)
+		assertJSONContract(t, contract, stdout)
 	}
 }
 

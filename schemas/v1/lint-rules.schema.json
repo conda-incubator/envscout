@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/lint-rules.schema.json",
+  "title": "EnvScout lint rule catalogue",
+  "description": "Stdout from `lint --list-rules --format=json`: every registered rule, including unavailable ones, without inspecting targets. Rule IDs, profile names, capabilities and versions are not frozen, and unknown properties are allowed so consumers tolerate additive fields.",
+  "type": "array",
+  "items": {"$ref": "#/$defs/rule"},
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "name",
+        "category",
+        "description",
+        "target_kinds",
+        "capabilities",
+        "profile_defaults",
+        "available",
+        "references",
+        "known_exceptions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Rule ID; the value used by findings, outcomes, policy.rules keys and suppressions. The set is not frozen."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Opaque rule revision string."
+        },
+        "name": {"type": "string", "minLength": 1},
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Grouping label. New categories may be added."
+        },
+        "description": {"type": "string", "description": "Why the condition matters."},
+        "target_kinds": {
+          "type": ["array", "null"],
+          "description": "Source kinds this rule can evaluate, such as dir or oci-archive. New kinds may be added.",
+          "items": {"type": "string"}
+        },
+        "capabilities": {
+          "type": ["array", "null"],
+          "description": "Evidence capabilities the rule needs. Not an enumerated set.",
+          "items": {"type": "string"}
+        },
+        "profile_defaults": {
+          "type": "object",
+          "description": "Per-profile defaults keyed by profile name. Profile names are not frozen.",
+          "additionalProperties": {"$ref": "#/$defs/default"}
+        },
+        "available": {
+          "type": "boolean",
+          "description": "False only for a design entry that cannot be evaluated yet; its check is absent."
+        },
+        "unavailable_reason": {
+          "type": "string",
+          "description": "Why the rule cannot run. Present only when available is false."
+        },
+        "confidence": {
+          "type": "string",
+          "description": "How strongly the rule's signal supports its claim. Omitted when the rule sets no confidence."
+        },
+        "recommendation": {
+          "type": "string",
+          "description": "Generic remediation, used unless a finding supplies its own next action. Omitted only when a rule defines none."
+        },
+        "references": {
+          "type": ["array", "null"],
+          "description": "Documentation URLs.",
+          "items": {"type": "string"}
+        },
+        "known_exceptions": {
+          "type": ["array", "null"],
+          "description": "Documented cases where the rule's signal is not drift or is out of scope.",
+          "items": {"type": "string"}
+        },
+        "virtualenv_capabilities": {
+          "type": "array",
+          "description": "Evidence capabilities for virtualenv prefixes. Omitted when the rule has no virtualenv support.",
+          "items": {"type": "string"}
+        }
+      },
+      "additionalProperties": true
+    },
+    "default": {
+      "type": "object",
+      "required": ["enabled", "severity"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "severity": {"enum": ["info", "warning", "error"]},
+        "revision_threshold": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Default review threshold. Present only for rules that accept a revision threshold."
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

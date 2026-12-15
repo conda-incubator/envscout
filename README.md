@@ -1,6 +1,6 @@
 # envscout
 
-**Discovery, inventory, and linting** for Python and conda environments and container-images.
+**Discovery, inventory, and linting** for Python and conda environments and container images.
 
 > [!NOTE]
 > Experimental software under incubation.
@@ -24,7 +24,7 @@ source <(./envscout completion zsh)
 
 SBOMs go to `./sboms/` unless `--output-dir` selects another directory; existing files are never overwritten. Pixi environments also show a lock summary when available.
 
-Existing regular SBOM files are counted as pre-existing, left untouched and not rescanned; they do not cause a failure exit. JSON marks them with `pre_existing: true`. Their contents and freshness are not verified. Symlink or directory collisions and genuine scan errors still fail.
+Existing regular SBOM files are counted as pre-existing, left untouched and not rescanned; they do not cause a failure exit. Their contents and freshness are not verified. Symlink or directory collisions and genuine scan errors still fail.
 
 All commands support `--format text|json` and `--no-color`. Only `scan` accepts `--output-dir`. Flags may precede or follow the subcommand. Ctrl-C cancels the command.
 
@@ -41,23 +41,17 @@ ENVSCOUT_PROGRESS {"v":1,"phase":"discovery","completed":null,"total":null}
 ENVSCOUT_PROGRESS {"v":1,"phase":"inspection","completed":4,"total":12}
 ```
 
-Read both streams while the process runs. On stderr, parse only lines starting with `ENVSCOUT_PROGRESS ` as versioned progress records; all other lines are diagnostics. Phases are `load` (OCI archive loading), `discovery`, `sbom`, `inspection`, and `evaluation`; a command emits only the phases it enters. When `total` is `null`, `completed` is also `null`: display indeterminate progress. Known counts start at zero and count finished attempts, including failed attempts or pre-existing SBOMs where applicable. One whole-image attempt counts as one unit. Commands that do no inspection, such as help or rule listing, emit no progress. Use process exit and the final output to determine the result; reaching the phase total is not a success or completion signal.
+Read both streams while the process runs. Parse stderr records starting with `ENVSCOUT_PROGRESS` followed by a space; other lines are diagnostics. See the [progress schema](schemas/v1/progress.schema.json) for the payload fields and the [consumer guide](docs/json-contracts.md#progress) for interpreting updates. Reaching the phase total is not a success or completion signal.
 
 Without roots, `find` checks known installation and configuration locations; it does not search the whole filesystem.
 
 Directory `find` summarizes unreadable paths without failing; use `--verbose` for individual warnings. JSON output always includes the issue details.
 
-Local `find` and `scan` recognize conda prefixes and virtualenvs with a `pyvenv.cfg` marker, including those created by uv, Poetry, virtualenv or `python -m venv`. Scans cover the selected prefix, not inherited system packages or external editable-install sources; empty virtualenvs are valid. Virtualenv linting is not yet supported and reports incomplete inspection (exit 2). OCI environment discovery remains conda-only.
+Local `find` and `scan` recognize conda prefixes and virtualenvs with a `pyvenv.cfg` marker, including those created by uv, Poetry, virtualenv or `python -m venv`. Scans cover the selected prefix, not inherited system packages or external editable-install sources; empty virtualenvs are valid. OCI environment discovery remains conda-only. Virtualenv lint support is limited to rules that declare it, such as `ENV013` for `certifi`; unsupported enabled checks can report incomplete inspection (exit 2).
 
-Local `find` and `scan` JSON reports can include optional Python metadata. `path` is the environment root. `version` comes from `pyvenv.cfg` or a validated installed conda `python` record. `executable` and `sitePackages` identify observed entries at standard locations inside that root; neither proves what Python loads. An executable link out of the prefix is not followed. If a venv has no version, a single unambiguous `sitePackages` directory can still be reported without inferring the version. `base` is an absolute interpreter path explicitly declared in `pyvenv.cfg`, not a verified path or the conda base environment. Unknown fields are omitted, while `revision` remains `null` when unknown. This metadata does not appear in OCI reports, text output, or SBOM files. Envscout does not launch an interpreter to collect it.
+Local `find` and `scan` JSON reports can include optional Python metadata described by the [shared environment schema](schemas/v1/common.schema.json). `version` comes from `pyvenv.cfg` or a validated installed conda `python` record. `executable` and `sitePackages` identify observed entries at standard locations inside the prefix; neither proves what Python loads. An executable link out of the prefix is not followed. If a venv has no version, a single unambiguous `sitePackages` directory can still be reported without inferring the version. `base` is an absolute interpreter path explicitly declared in `pyvenv.cfg`, not a verified path or the conda base environment. This metadata does not appear in OCI reports, text output, or SBOM files. Envscout does not launch an interpreter to collect it.
 
-Use `envscout find --format=json --lockfiles /path/to/project` to add lockfile associations to local JSON. These fields describe a project link or conventional layout, not how the environment was installed, whether the lockfile is current, or whether installed packages match it.
-
-| `has_associated_lockfile` | Meaning |
-| --- | --- |
-| `true` | One qualifying lockfile. `lockfile_path` is absolute and `lockfile_basis` is `declared` (a project link from the prefix) or `layout` (a conventional location). |
-| `false` | A supported project was identified and all applicable lockfile names were checked and absent. |
-| `null` | Unsupported, incomplete, or ambiguous. If multiple lockfiles qualify, `lockfile_candidates` lists their `{path, basis}` entries in path order. |
+Use `envscout find --format=json --lockfiles /path/to/project` to add lockfile associations to local JSON. The [find schema](schemas/v1/find.schema.json) defines these fields. They describe a project link or conventional layout, not how the environment was installed, whether the lockfile is current, or whether installed packages match it.
 
 The supported layouts are Pixi's `conda-meta/pixi` link to the manifest beside `pixi.lock`; conda-workspaces' default `.conda/envs/<name>` layout with a native workspace manifest and `conda.lock`; project-local `.venv` beside `pyproject.toml` for `uv.lock` and `poetry.lock`; and Pipenv's local `.venv` or `.project` backlink to a project with `Pipfile` and `Pipfile.lock`. Custom environment layouts, Poetry's central cache names, and standalone `conda-lock.yml` installs do not establish a link by themselves. Only nonempty, regular, non-symlink lockfiles qualify; Envscout does not read their contents.
 
@@ -84,6 +78,19 @@ Use `--format json` for CI. Lint writes no SBOMs. Lint exit codes are 0 (below t
 Run `make example-lint` for the container demo; Docker Buildx and network access are required. A lint failure is expected. `make lint-demo` runs offline fixtures without Docker.
 
 Only scan trusted image archives; envscout is not a sandbox. Windows output inherits filesystem ACLs, so choose a restricted location for sensitive reports.
+
+## JSON contracts
+
+Pin the [Draft 2020-12 schema bundle](schemas/v1/) to the same tag or revision as the binary. See the [consumer guide](docs/json-contracts.md) for offline validation. `make test` validates actual CLI output against these schemas. SBOM files use their own format specifications.
+
+| Output | Schema |
+| --- | --- |
+| Local `find --format=json`, with or without `--lockfiles` | [`find.schema.json`](schemas/v1/find.schema.json) |
+| Local `scan --format=json` | [`scan.schema.json`](schemas/v1/scan.schema.json) |
+| OCI `find` or `scan --format=json` | [`oci.schema.json`](schemas/v1/oci.schema.json) |
+| Local or OCI `lint --format=json` | [`lint.schema.json`](schemas/v1/lint.schema.json) |
+| `lint --list-rules --format=json` | [`lint-rules.schema.json`](schemas/v1/lint-rules.schema.json) |
+| Each `--progress=json` stderr payload, without its prefix | [`progress.schema.json`](schemas/v1/progress.schema.json) |
 
 ## Lint rules
 
