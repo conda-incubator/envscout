@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync/atomic"
 	"time"
+
+	"github.com/conda-incubator/envscout/internal/progress"
 )
 
 // Progress counts completed local evidence collection attempts, not rule findings.
@@ -52,6 +54,7 @@ func (p *Progress) finish(failed bool, duration time.Duration) {
 type inspectionRecorder struct {
 	summary  *InspectionSummary
 	progress *Progress
+	updates  progress.Reporter
 }
 
 func (r inspectionRecorder) begin(start time.Time) {
@@ -79,4 +82,5 @@ func (r inspectionRecorder) finish(failed bool, start time.Time) {
 		duration = time.Since(start)
 	}
 	r.progress.finish(failed, duration)
+	r.updates.Count(progress.Inspection, r.summary.Inspected+r.summary.Failed, r.summary.Found)
 }

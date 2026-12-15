@@ -28,11 +28,20 @@ Existing regular SBOM files are counted as pre-existing, left untouched and not 
 
 All commands support `--format text|json` and `--no-color`. Only `scan` accepts `--output-dir`. Flags may precede or follow the subcommand. Ctrl-C cancels the command.
 
-Interactive text scans and lint runs show discovery progress followed by work counts, a spinner, approximate remaining time and iterations/sec. Estimates use successful new scans or lint evidence passes, excluding discovery, prior lint validation, pre-existing skips and failures, and show "estimating" until a sample is available. Environment sizes and unfinished skips can change the estimate. JSON and redirected output have no live progress display.
+With the default `--progress=auto`, interactive text scans and lint runs show discovery progress followed by work counts, a spinner, approximate remaining time and iterations/sec. Estimates use successful new scans or lint evidence passes, excluding discovery, prior lint validation, pre-existing skips and failures, and show "estimating" until a sample is available. Environment sizes and unfinished skips can change the estimate. In this mode JSON and redirected output have no live progress display.
 
 Directory scan/lint also reports terminal status with `--osc-progress auto|7501|94|none` (default `auto`). Once discovery supplies a known work total, `auto` probes OSC 7501 for at most 100 ms and uses it when supported; otherwise it falls back to OSC 9;4 (`94`). Explicit `7501` or `94` skips probing. `none` disables terminal status without disabling the text progress line. Discovery itself, `find`, rule listing, OCI sources, JSON, redirected stderr and `TERM=dumb` emit no OSC status. Percentages count completed environment attempts, including failures and pre-existing SBOMs, not bytes or rules. OSC 7501 reports the final command result after lint evaluation and output; cancellation reports idle. OSC 9;4 is cleared on completion or cancellation.
 
 Use `--debug` to see the requested/effective protocol and the probe or disable reason on stderr; JSON stdout remains unchanged. Probing never reads piped stdin, skips terminal input that is already queued and restores terminal settings while preserving Ctrl-C. Keys typed during the short probe window may be consumed, and terminal replies arriving after its deadline can remain in the input queue; `--osc-progress 7501`, `94` or `none` avoids input probing. Auto fallback to OSC 9;4 may conflict with terminals that interpret OSC 9 as a notification; select `none` to disable it. Terminal capabilities and multiplexer forwarding determine whether notifications are displayed.
+
+For non-interactive clients, pass `--progress=json`. It works with pipes, replaces interactive progress (including OSC), and does not change stdout, SBOM files, or exit codes. For example, `envscout --progress=json lint --format=json /path/to/env` writes the report to stdout and lines like these to stderr:
+
+```text
+ENVSCOUT_PROGRESS {"v":1,"phase":"discovery","completed":null,"total":null}
+ENVSCOUT_PROGRESS {"v":1,"phase":"inspection","completed":4,"total":12}
+```
+
+Read both streams while the process runs. On stderr, parse only lines starting with `ENVSCOUT_PROGRESS ` as versioned progress records; all other lines are diagnostics. Phases are `load` (OCI archive loading), `discovery`, `sbom`, `inspection`, and `evaluation`; a command emits only the phases it enters. When `total` is `null`, `completed` is also `null`: display indeterminate progress. Known counts start at zero and count finished attempts, including failed attempts or pre-existing SBOMs where applicable. One whole-image attempt counts as one unit. Commands that do no inspection, such as help or rule listing, emit no progress. Use process exit and the final output to determine the result; reaching the phase total is not a success or completion signal.
 
 Without roots, `find` checks known installation and configuration locations; it does not search the whole filesystem.
 

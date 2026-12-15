@@ -13,6 +13,7 @@ import (
 	"github.com/conda-incubator/envscout/internal/discovery"
 	"github.com/conda-incubator/envscout/internal/evidence"
 	"github.com/conda-incubator/envscout/internal/inventory"
+	"github.com/conda-incubator/envscout/internal/progress"
 	"golang.org/x/term"
 )
 
@@ -101,9 +102,9 @@ func startLintProgressCore(ctx context.Context, out io.Writer, cfg scanCoreConfi
 }
 
 // progressEnabled is the shared gate: enabled by the caller, not canceled, an
-// interactive terminal, and TERM not dumb.
+// interactive terminal, TERM not dumb, and no structured reporter.
 func progressEnabled(ctx context.Context, out io.Writer, enabled bool) bool {
-	return enabled && ctx.Err() == nil && isTerminal(out) && os.Getenv("TERM") != "dumb"
+	return enabled && ctx.Err() == nil && progress.FromContext(ctx) == nil && isTerminal(out) && os.Getenv("TERM") != "dumb"
 }
 
 // Only enabled configs allocate a ticker; the receiving core owns its cleanup.

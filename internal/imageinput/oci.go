@@ -15,6 +15,7 @@ import (
 	"github.com/anchore/stereoscope/pkg/file"
 	"github.com/anchore/stereoscope/pkg/image"
 	"github.com/anchore/stereoscope/pkg/image/oci"
+	"github.com/conda-incubator/envscout/internal/progress"
 )
 
 // Limits bound the accepted archive size. They do not constitute a process
@@ -67,6 +68,7 @@ func (l *Loaded) Close() error {
 
 // Load opens the OCI archive at input for platform using DefaultLimits.
 func Load(ctx context.Context, input, platform string) (*Loaded, error) {
+	progress.FromContext(ctx).Start(progress.Load)
 	return LoadWithLimits(ctx, input, platform, DefaultLimits())
 }
 
