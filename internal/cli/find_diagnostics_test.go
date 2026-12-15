@@ -68,7 +68,7 @@ func TestFindPermissionWarningsHaveOneSummary(t *testing.T) {
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
-	if err := renderFind(cmd, &commandOptions{format: "text"}, report); err != nil {
+	if err := renderFind(cmd, &commandOptions{format: "text"}, report, nil); err != nil {
 		t.Fatalf("recorded permission failures are nonfatal: %v", err)
 	}
 	if stderr.String() != "discovery incomplete: 138 path(s) could not be inspected; use --verbose to see details\n" {
@@ -92,7 +92,7 @@ func TestFindIssuesSummaryWriteFailureStillFails(t *testing.T) {
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(failingWriter{})
 	report := discovery.Report{Issues: []discovery.Issue{{Path: "unreadable", Error: "operation not permitted"}}}
-	if err := renderFind(cmd, &commandOptions{format: "text"}, report); err == nil || !strings.Contains(err.Error(), "disk full") {
+	if err := renderFind(cmd, &commandOptions{format: "text"}, report, nil); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("failed diagnostics output must not be ignored: %v", err)
 	}
 }
@@ -135,7 +135,7 @@ func TestFindEnvironmentSummary(t *testing.T) {
 			for i, kind := range test.kinds {
 				report.Environments = append(report.Environments, discovery.Environment{Name: fmt.Sprintf("env-%d", i), Path: fmt.Sprintf("/env-%d", i), Kind: kind})
 			}
-			if err := renderFind(cmd, &commandOptions{format: "text"}, report); err != nil {
+			if err := renderFind(cmd, &commandOptions{format: "text"}, report, nil); err != nil {
 				t.Fatal(err)
 			}
 			if !strings.HasSuffix(out.String(), test.want) {

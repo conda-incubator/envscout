@@ -104,10 +104,14 @@ func validateImageArgs(source, platform string, inputs []string) error {
 // findCommand lists conda and virtualenv environments. Without roots it inspects known
 // locations (not a full filesystem scan); with an OCI archive it reads the image.
 func findCommand(opts *commandOptions) *cobra.Command {
-	return &cobra.Command{
+	var lockfiles bool
+	cmd := &cobra.Command{
 		Use:   "find [ROOT...]",
 		Short: "Find conda environments and local virtualenvs, or conda prefixes in an OCI image archive",
 		RunE: func(cmd *cobra.Command, roots []string) error {
+			if lockfiles && (opts.source != "dir" || opts.format != "json") {
+				return inputError(errors.New("--lockfiles requires local find --format=json"))
+			}
 			if err := validateImageArgs(opts.source, opts.platform, roots); err != nil {
 				return err
 			}
@@ -115,10 +119,21 @@ func findCommand(opts *commandOptions) *cobra.Command {
 				return runImage(cmd, opts, roots[0], false)
 			}
 			ctx, stopProgress := startDiscoveryProgress(cmd.Context(), cmd.ErrOrStderr(), opts.format == "text")
+			var scope *discovery.ReportScope
+			if lockfiles {
+				ctx, scope = discovery.WithReportScope(ctx)
+			}
 			report, err := findLocal(ctx, roots)
+			var locks []inventory.LockfileAssociation
 			if err == nil {
 				inventory.EnrichLocalEnvironments(ctx, report.Environments)
+				if scope != nil {
+					locks, _ = inventory.LocalLockfiles(ctx, scope, report.Environments)
+				}
 				err = ctx.Err()
+			} else if lockfiles {
+				// A partial discovery report still has explicit unknowns.
+				locks = []inventory.LockfileAssociation{}
 			}
 			err = errors.Join(err, stopProgress())
 			// Cancellation keeps any partial evidence: environments found before the
@@ -128,9 +143,11 @@ func findCommand(opts *commandOptions) *cobra.Command {
 			if err != nil && (cmd.Context().Err() == nil || !partial) {
 				return err
 			}
-			return errors.Join(renderFind(cmd, opts, report), err)
+			return errors.Join(renderFind(cmd, opts, report, locks), err)
 		},
 	}
+	cmd.Flags().BoolVar(&lockfiles, "lockfiles", false, "report lockfile associations (local JSON only)")
+	return cmd
 }
 
 // findLocal discovers explicit roots, or known locations when none are given.
@@ -146,9 +163,13 @@ func findLocal(ctx context.Context, roots []string) (discovery.Report, error) {
 
 // renderFind writes the discovery report. Partial discovery is rendered before
 // any domain error is returned by the caller.
-func renderFind(cmd *cobra.Command, opts *commandOptions, report discovery.Report) error {
+func renderFind(cmd *cobra.Command, opts *commandOptions, report discovery.Report, locks []inventory.LockfileAssociation) error {
 	if opts.format == "json" {
-		if err := encodeJSON(cmd.OutOrStdout(), report); err != nil {
+		var value any = report
+		if locks != nil {
+			value = localFindJSON(report, locks)
+		}
+		if err := encodeJSON(cmd.OutOrStdout(), value); err != nil {
 			return err
 		}
 	} else if err := renderFindText(cmd, opts, report); err != nil {
@@ -166,6 +187,27 @@ func renderFind(cmd *cobra.Command, opts *commandOptions, report discovery.Repor
 		warnings.Println()
 	}
 	return warnings.Err()
+}
+
+type findEnvironment struct {
+	discovery.Environment
+	inventory.LockfileAssociation
+}
+
+type findJSONReport struct {
+	discovery.Report
+	Environments []findEnvironment `json:"environments"`
+}
+
+func localFindJSON(report discovery.Report, locks []inventory.LockfileAssociation) findJSONReport {
+	rows := make([]findEnvironment, len(report.Environments))
+	for i, env := range report.Environments {
+		rows[i].Environment = env
+		if i < len(locks) {
+			rows[i].LockfileAssociation = locks[i]
+		}
+	}
+	return findJSONReport{Report: report, Environments: rows}
 }
 
 func renderFindText(cmd *cobra.Command, opts *commandOptions, report discovery.Report) error {

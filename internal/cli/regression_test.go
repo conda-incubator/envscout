@@ -345,12 +345,15 @@ func TestFindCancelledMidWalkKeepsPartialReport(t *testing.T) {
 	root := condaRoot(t)
 	for limit := 1; limit < 500; limit++ {
 		ctx := &countdownContext{Context: context.Background(), limit: limit}
-		stdout, _, err := runCLI(t, ctx, "find", "--format", "json", root)
+		stdout, _, err := runCLI(t, ctx, "find", "--format", "json", "--lockfiles", root)
 		if ExitCode(err) != 130 || !strings.Contains(stdout, `"name": "demo"`) {
 			continue
 		}
 		if !json.Valid([]byte(stdout)) {
 			t.Fatalf("partial report is not JSON: %s", stdout)
+		}
+		if !strings.Contains(stdout, `"has_associated_lockfile": null`) {
+			t.Fatalf("unchecked association missing from partial report: %s", stdout)
 		}
 		return
 	}

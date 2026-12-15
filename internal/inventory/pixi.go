@@ -19,8 +19,7 @@ type PixiMarker struct {
 	Subdir          string
 }
 
-// ParsePixiMarker validates the explicit project, environment and platform selection.
-func ParsePixiMarker(contents []byte) (PixiMarker, error) {
+func parsePixiMarker(contents []byte, requirePlatform bool) (PixiMarker, error) {
 	if len(contents) > 64<<10 {
 		return PixiMarker{}, fmt.Errorf("pixi marker exceeds 64 KiB")
 	}
@@ -34,10 +33,18 @@ func ParsePixiMarker(contents []byte) (PixiMarker, error) {
 	if json.Unmarshal(contents, &data) != nil || !filepath.IsAbs(data.ManifestPath) || strings.ContainsAny(data.ManifestPath, "\x00\r\n") || strings.TrimSpace(data.EnvironmentName) == "" || strings.ContainsAny(data.EnvironmentName, "\x00\r\n") {
 		return PixiMarker{}, fmt.Errorf("invalid Pixi marker or manifest path")
 	}
-	if data.ResolvedPlatform == nil || strings.TrimSpace(data.ResolvedPlatform.Subdir) == "" || strings.ContainsAny(data.ResolvedPlatform.Subdir, "\x00\r\n") {
+	marker := PixiMarker{ManifestPath: data.ManifestPath, EnvironmentName: data.EnvironmentName}
+	if data.ResolvedPlatform != nil && strings.TrimSpace(data.ResolvedPlatform.Subdir) != "" && !strings.ContainsAny(data.ResolvedPlatform.Subdir, "\x00\r\n") {
+		marker.Subdir = data.ResolvedPlatform.Subdir
+	} else if requirePlatform {
 		return PixiMarker{}, fmt.Errorf("pixi marker has no resolved platform")
 	}
-	return PixiMarker{ManifestPath: data.ManifestPath, EnvironmentName: data.EnvironmentName, Subdir: data.ResolvedPlatform.Subdir}, nil
+	return marker, nil
+}
+
+// ParsePixiMarker validates the explicit project, environment and platform selection.
+func ParsePixiMarker(contents []byte) (PixiMarker, error) {
+	return parsePixiMarker(contents, true)
 }
 
 func readPixiFile(path string, limit int64) ([]byte, error) {

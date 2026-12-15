@@ -252,6 +252,9 @@ func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
 		}
 		python := 0
 		for i, observation := range report.Observations {
+			if _, ok := observation.Environment["has_associated_lockfile"]; ok {
+				t.Fatalf("find lockfile association leaked into scan: %s", out.String())
+			}
 			if string(observation.Environment["kind"]) != `"venv"` || observation.Result.Conda != 0 {
 				t.Fatalf("wrong virtualenv scan identity: %s", out.String())
 			}

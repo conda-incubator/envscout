@@ -60,7 +60,7 @@ func isWithin(parent, child string) bool {
 func (d rootDevice) needsInfo(p string) bool { return !d.snapshot || d.mounts[p] }
 
 func (d rootDevice) same(p string, info fs.FileInfo) bool {
-	if !d.needsInfo(p) {
+	if info == nil && !d.needsInfo(p) {
 		return true
 	}
 	if info == nil {
