@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -61,10 +64,157 @@ func TestFindVirtualenvKinds(t *testing.T) {
 	}
 }
 
+func TestFindPythonMetadataJSON(t *testing.T) {
+	const version = "3.13.1"
+	const oversize = 64 << 10
+	root := t.TempDir()
+	base := filepath.Join(root, "outside", "python")
+	venvExe, condaExe, site := "bin/python", "bin/python", "lib/python3.13/site-packages"
+	if runtime.GOOS == "windows" {
+		venvExe, condaExe, site = "Scripts/python.exe", "python.exe", "Lib/site-packages"
+	}
+	write := func(t *testing.T, prefix, path, contents string) string {
+		t.Helper()
+		name := filepath.Join(prefix, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(contents), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	for _, tc := range []struct {
+		name, marker, contents, executable string
+		wantVersion, wantBase              string
+	}{
+		{"malformed venv", "pyvenv.cfg", "version = unknown\n", "", "", ""},
+		{"oversized venv", "pyvenv.cfg", "version = " + version + "\n#" + strings.Repeat("x", oversize), "", "", ""},
+		{"venv without base or paths", "pyvenv.cfg", "version = " + version + "\nhome = relative\n", "", version, ""},
+		{"venv with paths", "pyvenv.cfg", "version = " + version + "\nexecutable = " + base + "\n", venvExe, version, base},
+		{"uv metadata", "pyvenv.cfg", "home = " + filepath.Dir(base) + "\nimplementation = CPython\nuv = 0.13.13\nversion_info = " + version + "\ninclude-system-site-packages = false\n", "", version, ""},
+		{"virtualenv metadata", "pyvenv.cfg", "version_info = " + version + ".final.0\r\nbase-executable = " + base + "\r\n", "", version, base},
+		{"malformed conda version", "conda-meta/python.json", canonicalPrefixRecord("python", "unknown", "0"), "", "", ""},
+		{"invalid conda record", "conda-meta/python-3.13.1-0.json", `{"name":"python","version":"3.13.1"}`, "", "", ""},
+		{"conda record name mismatch", "conda-meta/python-3.13.1-0.json", canonicalPrefixRecord("zlib", version, "0"), "", "", ""},
+		{"python-free conda", "conda-meta/zlib.json", canonicalPrefixRecord("zlib", "1.3.2", "0"), "", "", ""},
+		{"conda with paths", "conda-meta/python-3.13.1-0.json", canonicalPrefixRecord("python", version, "0"), condaExe, version, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := filepath.Join(root, tc.name)
+			write(t, prefix, tc.marker, tc.contents)
+			exePath, sitePath := "", ""
+			if tc.executable != "" {
+				exePath = write(t, prefix, tc.executable, "not an executable program")
+				sitePath = filepath.Dir(write(t, prefix, site+"/fixture", ""))
+			}
+			cmd := New()
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"find", "--format", "json", prefix})
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("find: %v", err)
+			}
+			var report struct {
+				Environments []map[string]json.RawMessage `json:"environments"`
+				Issues       []json.RawMessage            `json:"issues"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil || len(report.Environments) != 1 || len(report.Issues) != 0 {
+				t.Fatalf("optional metadata must not change discovery: %v\n%s", err, out.String())
+			}
+			assertPythonMetadataJSON(t, report.Environments[0], map[string]string{
+				"path": prefix, "version": tc.wantVersion, "base": tc.wantBase, "executable": exePath, "sitePackages": sitePath,
+			})
+		})
+	}
+}
+
+func assertPythonMetadataJSON(t *testing.T, env map[string]json.RawMessage, fields map[string]string) {
+	t.Helper()
+	if _, ok := env["prefix"]; ok || string(env["revision"]) != "null" {
+		t.Fatalf("want no duplicate prefix and an explicit revision: null, got %v", env)
+	}
+	for key, want := range fields {
+		if want == "" {
+			if _, exists := env[key]; exists {
+				t.Errorf("unknown %s should be absent, got %s", key, env[key])
+			}
+			continue
+		}
+		var got string
+		if err := json.Unmarshal(env[key], &got); err != nil || got != want {
+			t.Errorf("%s = %q, want %q (%v)", key, got, want, err)
+		}
+	}
+}
+
+func TestFindSitePackagesWithoutVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX site-packages paths include the Python version")
+	}
+	prefix := venvFixture(t, t.TempDir(), "venv", false)
+	first := filepath.Join(prefix, "lib", "python3.13", "site-packages")
+	second := filepath.Join(prefix, "lib64", "python3.14t", "site-packages")
+	for _, tc := range []struct{ path, want string }{{first, first}, {second, ""}} {
+		if err := os.MkdirAll(tc.path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := runCLI(t, context.Background(), "find", "--format=json", prefix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct {
+			Environments []map[string]json.RawMessage `json:"environments"`
+		}
+		if err := json.Unmarshal([]byte(out), &report); err != nil || len(report.Environments) != 1 {
+			t.Fatalf("unexpected find report: %v\n%s", err, out)
+		}
+		assertPythonMetadataJSON(t, report.Environments[0], map[string]string{"sitePackages": tc.want, "version": ""})
+	}
+}
+
+func TestLocalCommandsDoNotLaunchPython(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fixture is a POSIX launcher")
+	}
+	prefix := venvFixture(t, t.TempDir(), "venv", false)
+	launcher := filepath.Join(prefix, "bin", "python")
+	if err := os.Mkdir(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const script = "#!/bin/sh\nprintf started > \"$0.started\"\n"
+	if err := os.WriteFile(launcher, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"find", "scan"} {
+		t.Run(command, func(t *testing.T) {
+			cmd := New()
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			args := []string{command, "--format", "json", prefix}
+			if command == "scan" {
+				args = append(args, "--output-dir", t.TempDir())
+			}
+			cmd.SetArgs(args)
+			err := cmd.Execute()
+			if _, statErr := os.Lstat(launcher + ".started"); !os.IsNotExist(statErr) {
+				t.Fatalf("launcher was run or its directory was unreadable: %v", statErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
 	root := t.TempDir()
-	venvFixture(t, root, "installed", true)
-	venvFixture(t, root, "empty", false)
+	installed := venvFixture(t, root, "installed", true)
+	empty := venvFixture(t, root, "empty", false)
+	if err := os.WriteFile(filepath.Join(installed, "pyvenv.cfg"), []byte("version = 3.13.1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, format := range []string{"json", "text"} {
 		cmd := New()
 		var out bytes.Buffer
@@ -81,12 +231,13 @@ func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
 			continue
 		}
 		var report struct {
-			Status       string `json:"status"`
+			Status    string `json:"status"`
+			Discovery struct {
+				Environments []map[string]json.RawMessage `json:"environments"`
+			} `json:"discovery"`
 			Observations []struct {
-				Environment struct {
-					Kind string `json:"kind"`
-				} `json:"environment"`
-				Result struct {
+				Environment map[string]json.RawMessage `json:"environment"`
+				Result      struct {
 					Path   string `json:"path"`
 					Conda  int    `json:"conda"`
 					Python int    `json:"python_installed"`
@@ -96,14 +247,22 @@ func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
 		if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 			t.Fatal(err)
 		}
-		if report.Status != "complete" || len(report.Observations) != 2 {
+		if report.Status != "complete" || len(report.Discovery.Environments) != 2 || len(report.Observations) != 2 {
 			t.Fatalf("expected two valid SBOM observations: %s", out.String())
 		}
 		python := 0
-		for _, observation := range report.Observations {
-			if observation.Environment.Kind != "venv" || observation.Result.Conda != 0 {
+		for i, observation := range report.Observations {
+			if string(observation.Environment["kind"]) != `"venv"` || observation.Result.Conda != 0 {
 				t.Fatalf("wrong virtualenv scan identity: %s", out.String())
 			}
+			if !maps.EqualFunc(observation.Environment, report.Discovery.Environments[i], func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+				t.Fatalf("scan observation must carry the same metadata as discovery: %s", out.String())
+			}
+			wantPath, wantVersion := empty, ""
+			if observation.Result.Python == 1 {
+				wantPath, wantVersion = installed, "3.13.1"
+			}
+			assertPythonMetadataJSON(t, observation.Environment, map[string]string{"path": wantPath, "version": wantVersion})
 			python += observation.Result.Python
 			data, err := os.ReadFile(observation.Result.Path)
 			var bom struct {

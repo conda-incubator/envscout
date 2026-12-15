@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/conda-incubator/envscout/internal/discovery"
+	"github.com/conda-incubator/envscout/internal/inventory"
 	"github.com/conda-incubator/envscout/internal/progress"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -115,6 +116,10 @@ func findCommand(opts *commandOptions) *cobra.Command {
 			}
 			ctx, stopProgress := startDiscoveryProgress(cmd.Context(), cmd.ErrOrStderr(), opts.format == "text")
 			report, err := findLocal(ctx, roots)
+			if err == nil {
+				inventory.EnrichLocalEnvironments(ctx, report.Environments)
+				err = ctx.Err()
+			}
 			err = errors.Join(err, stopProgress())
 			// Cancellation keeps any partial evidence: environments found before the
 			// walk stopped are still rendered. A walk with nothing recorded, or any

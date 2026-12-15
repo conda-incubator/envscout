@@ -75,6 +75,9 @@ func Scan(ctx context.Context, roots []string, outputDir string) (report ScanRep
 	updates := workprogress.FromContext(ctx)
 	updates.Start(workprogress.Discovery)
 	discovered, err := discovery.Find(ctx, roots, true)
+	if err == nil {
+		EnrichLocalEnvironments(ctx, discovered.Environments)
+	}
 	report.Discovery = discovered
 	report.DiscoveryDuration = time.Since(started)
 	if err != nil {

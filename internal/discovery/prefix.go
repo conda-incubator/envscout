@@ -69,15 +69,13 @@ func inspectVenv(scope *os.Root, prefix string) (Environment, bool, []Issue) {
 var venvSitePackages = []string{"lib/python*/site-packages", "lib64/python*/site-packages", "Lib/site-packages"}
 
 // venvModified returns the latest modification time of pyvenv.cfg and the venv's
-// site-packages directories. pyvenv.cfg is only written when the venv is created, but a
-// directory's time changes whenever an entry is added or removed, so installing,
-// upgrading or removing a package updates it. Unreadable locations are skipped.
+// site-packages directories. Adding or removing packages changes the directory mtime.
 func venvModified(scope *os.Root, marker os.FileInfo) time.Time {
 	modified := marker.ModTime()
 	for _, pattern := range venvSitePackages {
 		sites, _ := fs.Glob(scope.FS(), pattern)
 		for _, site := range sites {
-			if info, err := fs.Stat(scope.FS(), site); err == nil && info.ModTime().After(modified) {
+			if info, err := fs.Stat(scope.FS(), site); err == nil && info.IsDir() && info.ModTime().After(modified) {
 				modified = info.ModTime()
 			}
 		}

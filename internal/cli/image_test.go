@@ -43,14 +43,15 @@ func TestImageFindAndScan(t *testing.T) {
 		Scope         string              `json:"scope"`
 		Image         imageinput.Identity `json:"image"`
 		Environments  []struct {
-			Path     string `json:"path"`
-			Revision *int   `json:"revision"`
+			Path     string          `json:"path"`
+			Revision json.RawMessage `json:"revision"`
+			Prefix   json.RawMessage `json:"prefix"`
 		} `json:"environments"`
 	}
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.SchemaVersion != 1 || report.Scope != "squashed" || report.Source != "oci-archive" || len(report.Environments) != 2 || report.Environments[0].Path != "/opt/conda" || report.Environments[0].Revision == nil || *report.Environments[0].Revision != 1 {
+	if report.SchemaVersion != 1 || report.Scope != "squashed" || report.Source != "oci-archive" || len(report.Environments) != 2 || report.Environments[0].Path != "/opt/conda" || string(report.Environments[0].Revision) != "1" || string(report.Environments[1].Revision) != "null" || report.Environments[0].Prefix != nil || report.Environments[1].Prefix != nil {
 		t.Fatalf("incorrect final filesystem report: %s", output.String())
 	}
 	if report.Image.ManifestDigest == "" || report.Image.Input != archive {
