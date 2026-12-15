@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/scan.schema.json",
+  "title": "envscout scan JSON report (local directories)",
+  "description": "Contract for `envscout scan ROOT... --format=json` with the default `--source dir`. One report is written per run for success, for an incomplete run (failed targets or discovery issues), for a canceled run (observations collected before cancellation are kept), and for an error-only run. The Draft version here describes this schema document; it is not the wire `schema_version` field that the OCI report carries. Unknown properties may be added to any object, so consumers must ignore them.",
+  "type": "object",
+  "properties": {
+    "source": {
+      "const": "dir",
+      "description": "Local directory scan. An OCI archive scan emits the oci.schema.json report instead."
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the scan began, in RFC 3339 with nanosecond precision."
+    },
+    "discovery": {
+      "$ref": "common.schema.json#/$defs/localDiscoveryShape",
+      "properties": {
+        "mode": {
+          "enum": ["roots", ""],
+          "description": "Explicit-root discovery, or empty when the scan failed before discovery started."
+        },
+        "environments": { "items": { "$ref": "#/$defs/environment" } }
+      }
+    },
+    "observations": {
+      "type": "array",
+      "description": "One entry per attempted environment, in discovery order. Cancellation can leave some discovered environments unattempted.",
+      "items": { "$ref": "#/$defs/observation" }
+    },
+    "discovery_duration_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Duration of discovery in nanoseconds, from the start of the scan through discovery."
+    },
+    "total_duration_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total scan duration in nanoseconds, including discovery, per-target SBOM work, and cleanup."
+    },
+    "status": {
+      "description": "`complete` only when every target produced a usable SBOM and discovery recorded no issues. `incomplete` covers target failures, unknown file coordinates, discovery issues, cancellation, and error-only runs.",
+      "enum": ["complete", "incomplete"]
+    },
+    "error": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The joined domain error that made the run exit non-zero, for example `scan incomplete: 1 failed target(s), 0 discovery issue(s)` or a cancellation cause. Omitted on success."
+    }
+  },
+  "required": [
+    "source",
+    "started_at",
+    "discovery",
+    "observations",
+    "discovery_duration_ns",
+    "total_duration_ns",
+    "status"
+  ],
+  "$defs": {
+    "environment": {
+      "allOf": [
+        { "$ref": "common.schema.json#/$defs/environment" },
+        { "$ref": "common.schema.json#/$defs/withoutLockfiles" }
+      ]
+    },
+    "observation": {
+      "type": "object",
+      "description": "The SBOM outcome for one discovered environment. A failed target still appears, with an `error` and the zero-valued result.",
+      "properties": {
+        "environment": { "$ref": "#/$defs/environment" },
+        "result": {
+          "description": "What was written for this target. When a failure prevents writing the SBOM, the path and Syft version are empty and counts are zero.",
+          "$ref": "#/$defs/result"
+        },
+        "duration_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Time spent cataloging this environment, in nanoseconds."
+        },
+        "pixi": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Pixi lock summary for a conda prefix that carries a readable Pixi marker. Omitted when there is nothing to report, including for venvs and pre-existing SBOMs."
+        },
+        "error": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why this target is not a clean observation, for example `no valid conda package metadata in prefix` or `N unknown file coordinate(s) in SBOM`. An SBOM may still have been written; a write failure leaves `result` zero-valued and `pre_existing` absent."
+        }
+      },
+      "required": ["environment", "result", "duration_ns"]
+    },
+    "result": {
+      "type": "object",
+      "description": "Package observations from Syft for one SBOM. Counts are observations, not verified totals. This shape is shared with the OCI report.",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path of the SBOM file. Empty only when no SBOM was written for the target."
+        },
+        "pre_existing": {
+          "const": true,
+          "description": "An existing regular file was kept without rescanning or validating it. Counts and syft_version are then zero-valued. Otherwise this field is omitted."
+        },
+        "syft_version": {
+          "type": "string",
+          "description": "Syft version that produced the SBOM, or empty when no SBOM was written by this scan."
+        },
+        "conda": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unique conda packages observed."
+        },
+        "python_installed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unique packages observed from Python installation metadata (not necessarily pip installs)."
+        },
+        "other": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unique packages of every other observed type."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unique packages observed, which is not the CycloneDX component count."
+        },
+        "unknowns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct unknown file coordinates, not diagnostic message count."
+        }
+      },
+      "required": [
+        "path",
+        "syft_version",
+        "conda",
+        "python_installed",
+        "other",
+        "total",
+        "unknowns"
+      ]
+    }
+  }
+}

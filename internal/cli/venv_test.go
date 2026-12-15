@@ -209,6 +209,7 @@ func TestLocalCommandsDoNotLaunchPython(t *testing.T) {
 }
 
 func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "scan")
 	root := t.TempDir()
 	installed := venvFixture(t, root, "installed", true)
 	empty := venvFixture(t, root, "empty", false)
@@ -230,6 +231,7 @@ func TestScanVirtualenvAndEmptyVirtualenv(t *testing.T) {
 			}
 			continue
 		}
+		assertJSONContract(t, contract, out.String())
 		var report struct {
 			Status    string `json:"status"`
 			Discovery struct {

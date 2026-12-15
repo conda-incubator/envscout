@@ -19,6 +19,7 @@ import (
 // output is suppressed entirely; JSON carries a structured failure report. Both exit
 // 130, keep the error printable, and leave no SBOM artifacts behind.
 func TestImageCommandPreCanceledOutput(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "oci")
 	archive := testimage.Archive(t, []testimage.Entry{
 		{Name: "env/conda-meta/demo.json", Data: canonicalPrefixRecord("demo", "1", "0")},
 	})
@@ -57,6 +58,7 @@ func TestImageCommandPreCanceledOutput(t *testing.T) {
 				if report.Status != inventory.StatusIncomplete || !strings.Contains(report.Error, context.Canceled.Error()) {
 					t.Fatalf("JSON must record incomplete status and cancellation: %s", stdout)
 				}
+				assertJSONContract(t, contract, stdout)
 			}
 			if _, statErr := os.Stat(filepath.Join(workdir, "sboms")); !os.IsNotExist(statErr) {
 				t.Fatal("pre-canceled image run produced SBOM artifacts")
@@ -70,6 +72,7 @@ func TestImageCommandPreCanceledOutput(t *testing.T) {
 // an issue. The loaded image identity and the discovered prefix must survive, and the
 // run must exit 1 with an incomplete summary.
 func TestImageCommandPartialHistoryKeepsIdentityAndIssues(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "oci")
 	archive := testimage.Archive(t, []testimage.Entry{
 		{Name: "env/conda-meta/demo.json", Data: canonicalPrefixRecord("demo", "1", "0")},
 		{Name: "env/conda-meta/history", Type: tar.TypeSymlink, Link: "demo.json"},
@@ -95,6 +98,7 @@ func TestImageCommandPartialHistoryKeepsIdentityAndIssues(t *testing.T) {
 				t.Fatalf("exit %d, ShouldPrintError %v, err %v; want exit 1 printable", ExitCode(err), ShouldPrintError(err), err)
 			}
 			if tc.json {
+				assertJSONContract(t, contract, stdout)
 				var report inventory.ImageReport
 				if err := json.Unmarshal([]byte(stdout), &report); err != nil {
 					t.Fatalf("partial JSON missing: %v: %s", err, stdout)

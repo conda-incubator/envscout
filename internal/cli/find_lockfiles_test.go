@@ -14,6 +14,7 @@ import (
 )
 
 func TestFindLockfilesJSON(t *testing.T) {
+	contract := jsonContract(t, loadJSONContracts(t), "find")
 	root := findDetectorRoot(t)
 	venvFixture(t, root, ".venv", false)
 	paths := map[string]string{"uv": filepath.Join(root, "uv.lock"), "poetry": filepath.Join(root, "poetry.lock")}
@@ -34,6 +35,7 @@ func TestFindLockfilesJSON(t *testing.T) {
 			if decodeErr := json.Unmarshal([]byte(out), &report); err != nil || decodeErr != nil || (len(roots) != 0 && (len(report.Environments) != 1 || len(report.Issues) != 0 || stderr != "")) {
 				t.Fatalf("find: %v (%v)\nstdout=%s\nstderr=%s", err, decodeErr, out, stderr)
 			}
+			assertJSONContract(t, contract, out)
 			var row map[string]json.RawMessage
 			for _, env := range report.Environments {
 				var path string
@@ -122,6 +124,7 @@ func TestFindLockfileAssociationsRespectScope(t *testing.T) {
 	if decodeErr := json.Unmarshal([]byte(out), &report); err != nil || decodeErr != nil || string(report["environments"]) != "[]" {
 		t.Fatalf("locked project bypassed discovery exclusions: %v (%v)\n%s", err, decodeErr, out)
 	}
+	assertJSONContract(t, jsonContract(t, loadJSONContracts(t), "find"), out)
 }
 
 func TestFindLockfilePathsDoNotFollowLinks(t *testing.T) {

@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/oci.schema.json",
+  "title": "envscout OCI archive JSON report (find and scan)",
+  "description": "Contract for `envscout find --source oci-archive --platform OS/ARCH[/VARIANT] --format=json` and `envscout scan --source oci-archive --platform OS/ARCH[/VARIANT] --format=json`. Both write one report for the loaded image: its identity, the conda prefixes found in the final squashed filesystem, and any image issues. `find` inspects and never requests an SBOM, so it omits `result`; `scan` adds `result` once an SBOM was written or found pre-existing. A load failure still writes a report, with an empty image identity, `status` incomplete, and an `error`. The Draft version here describes this schema document; it is not the wire `schema_version` field. Unknown properties may be added to any object, so consumers must ignore them.",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "description": "Discovery mode. `image` once image discovery ran; empty only when the archive or platform could not be loaded, which leaves the report at its initial state.",
+      "enum": ["image", ""]
+    },
+    "roots": {
+      "type": "array",
+      "maxItems": 0,
+      "description": "Always empty for an image: host roots do not apply."
+    },
+    "hints": {
+      "type": "array",
+      "maxItems": 0,
+      "description": "Always empty for an image: host known-location hints never apply to an archive."
+    },
+    "environments": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/environment" },
+      "description": "Conda prefixes found in the final squashed filesystem, sorted by path. Virtualenvs are never discovered inside an image. Lockfile association fields never appear here."
+    },
+    "issues": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/issue" },
+      "description": "Unreadable evidence encountered while inspecting the image. Any issue makes the run incomplete."
+    },
+    "source": {
+      "const": "oci-archive",
+      "description": "Input source for this report."
+    },
+    "scope": {
+      "const": "squashed",
+      "description": "Only the final squashed image filesystem is inspected, not a running container."
+    },
+    "schema_version": {
+      "const": 1,
+      "description": "Wire schema version of the embedded discovery report, emitted even when loading fails. Not the version of this JSON Schema document."
+    },
+    "metadata_files_examined": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "conda-meta *.json matches examined in the image search, not every path in the squashed filesystem. Omitted when zero."
+    },
+    "image": { "$ref": "#/$defs/imageIdentity" },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the inspection began, in RFC 3339 with nanosecond precision."
+    },
+    "load_duration_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Duration from the start of the inspection through loading the archive and selecting the platform, in nanoseconds. Zero when loading failed."
+    },
+    "total_duration_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total inspection duration in nanoseconds, including loading, discovery, SBOM work, and cleanup."
+    },
+    "result": {
+      "$ref": "scan.schema.json#/$defs/result",
+      "properties": { "path": { "minLength": 1 } },
+      "description": "The whole-image SBOM outcome. Omitted by `find` and whenever no SBOM was written; present for a written or pre-existing SBOM, including when a later step made the run incomplete."
+    },
+    "scan_error": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the SBOM scan failed or was judged unusable, for example a write failure or `no valid conda package metadata in discovered image prefixes`. Shown separately from `result` so a kept SBOM is never reported as missing. Omitted when no SBOM scan was requested or when it succeeded cleanly."
+    },
+    "status": {
+      "description": "`completed` only when discovery recorded no issues, the SBOM scan (if any) succeeded, and the written SBOM has no unknown file coordinates. `incomplete` covers discovery issues, an SBOM scan failure, unknown coordinates, a cleanup failure, and a load failure.",
+      "enum": ["completed", "incomplete"]
+    },
+    "error": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The joined domain error that made the run exit non-zero, for example a load error or `image inspection incomplete: N discovery issues, M unknown file coordinates`. Omitted on success."
+    }
+  },
+  "required": [
+    "mode",
+    "roots",
+    "hints",
+    "environments",
+    "issues",
+    "source",
+    "scope",
+    "schema_version",
+    "image",
+    "started_at",
+    "load_duration_ns",
+    "total_duration_ns",
+    "status"
+  ],
+  "$defs": {
+    "environment": {
+      "allOf": [
+        { "$ref": "common.schema.json#/$defs/environment" },
+        { "$ref": "common.schema.json#/$defs/withoutLockfiles" }
+      ],
+      "properties": {
+        "kind": { "const": "conda" },
+        "version": false,
+        "executable": false,
+        "sitePackages": false,
+        "base": false
+      }
+    },
+    "imageIdentity": {
+      "type": "object",
+      "description": "Identity of the archive and the selected platform manifest. Every field except `variant` is emitted even when it is empty, which only happens when the archive or platform could not be loaded.",
+      "properties": {
+        "source": {
+          "description": "`oci-archive` for a loaded image; empty when loading failed.",
+          "enum": ["oci-archive", ""]
+        },
+        "input": {
+          "type": "string",
+          "description": "Absolute path of the input archive. Empty when loading failed."
+        },
+        "manifest_digest": {
+          "type": "string",
+          "description": "Selected manifest digest, for example `sha256:...`. Empty when loading failed."
+        },
+        "config_digest": {
+          "type": "string",
+          "description": "Image config digest, which is also the image ID. Empty when loading failed."
+        },
+        "os": {
+          "type": "string",
+          "description": "OS of the selected platform, for example `linux`. Empty when loading failed."
+        },
+        "architecture": {
+          "type": "string",
+          "description": "Architecture of the selected platform. Empty when loading failed."
+        },
+        "variant": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Platform variant such as `v8`, when the image declares one. Omitted otherwise."
+        }
+      },
+      "required": [
+        "source",
+        "input",
+        "manifest_digest",
+        "config_digest",
+        "os",
+        "architecture"
+      ]
+    }
+  }
+}

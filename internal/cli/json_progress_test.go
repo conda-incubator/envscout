@@ -15,6 +15,8 @@ import (
 )
 
 func TestJSONProgressCommands(t *testing.T) {
+	contracts := loadJSONContracts(t)
+	progressContract := jsonContract(t, contracts, "progress")
 	root := lintFixture(t, 12)
 	archive := testimage.Archive(t, []testimage.Entry{
 		{Name: "opt/env/conda-meta/python.json", Data: canonicalPrefixRecord("python", "3.12", "0")},
@@ -33,21 +35,22 @@ func TestJSONProgressCommands(t *testing.T) {
 		evaluate     = `{"v":1,"phase":"evaluation","completed":null,"total":null}`
 	)
 	for _, tc := range []struct {
-		name, source string
-		args         []string
-		code         int
-		events       []string
+		name, source, schema string
+		args                 []string
+		code                 int
+		events               []string
 	}{
-		{"find", "dir", []string{"find", root}, 0, []string{find}},
-		{"scan", "dir", []string{"scan", root}, 0, []string{find, sbomStart, sbomEnd}},
-		{"lint finding", "dir", []string{"lint", root, "--rule", "ENV001", "--fail-on", "info"}, 1, []string{find, inspectStart, inspectEnd, evaluate}},
-		{"image find", "oci-archive", []string{"find", archive}, 0, []string{load, find}},
-		{"image find with warning", "oci-archive", []string{"find", partial}, 1, []string{load, find}},
-		{"image scan", "oci-archive", []string{"scan", archive}, 0, []string{load, find, sbomStart, sbomEnd}},
-		{"image lint", "oci-archive", []string{"lint", archive, "--fail-on", "none"}, 0, []string{load, inspectStart, inspectEnd, evaluate}},
-		{"list rules", "dir", []string{"lint", "--list-rules"}, 0, nil},
+		{"find", "dir", "find", []string{"find", root}, 0, []string{find}},
+		{"scan", "dir", "scan", []string{"scan", root}, 0, []string{find, sbomStart, sbomEnd}},
+		{"lint finding", "dir", "lint", []string{"lint", root, "--rule", "ENV001", "--fail-on", "info"}, 1, []string{find, inspectStart, inspectEnd, evaluate}},
+		{"image find", "oci-archive", "oci", []string{"find", archive}, 0, []string{load, find}},
+		{"image find with warning", "oci-archive", "oci", []string{"find", partial}, 1, []string{load, find}},
+		{"image scan", "oci-archive", "oci", []string{"scan", archive}, 0, []string{load, find, sbomStart, sbomEnd}},
+		{"image lint", "oci-archive", "lint", []string{"lint", archive, "--fail-on", "none"}, 0, []string{load, inspectStart, inspectEnd, evaluate}},
+		{"list rules", "dir", "lint-rules", []string{"lint", "--list-rules"}, 0, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			contract := jsonContract(t, contracts, tc.schema)
 			args := append([]string{"--format", "json"}, tc.args...)
 			if tc.source == "oci-archive" {
 				args = append(args, "--source", tc.source, "--platform", "linux/amd64")
@@ -57,15 +60,18 @@ func TestJSONProgressCommands(t *testing.T) {
 				dir = t.TempDir()
 				args = append(args, "--output-dir", dir)
 				// Seed an SBOM, then verify the pre-existing path stays read-only with progress.
-				if _, _, err := runCLI(t, context.Background(), args...); err != nil {
+				written, _, err := runCLI(t, context.Background(), args...)
+				if err != nil {
 					t.Fatal(err)
 				}
+				assertJSONContract(t, contract, written)
 			}
 			before := readProgressTestSBOM(t, dir)
 			plain, diagnostics, err := runCLI(t, context.Background(), args...)
 			if ExitCode(err) != tc.code || !json.Valid([]byte(plain)) || strings.Contains(diagnostics, "ENVSCOUT_PROGRESS ") {
 				t.Fatalf("unexpected baseline: %v\nstdout=%s\nstderr=%s", err, plain, diagnostics)
 			}
+			assertJSONContract(t, contract, plain)
 			if tc.name == "image find with warning" && !strings.HasPrefix(diagnostics, "discovery incomplete:") {
 				t.Fatalf("expected a real diagnostic: %q", diagnostics)
 			}
@@ -78,9 +84,11 @@ func TestJSONProgressCommands(t *testing.T) {
 			if ExitCode(err) != tc.code || !json.Valid([]byte(out)) || !reflect.DeepEqual(withoutProgressTestTiming(t, plain), withoutProgressTestTiming(t, out)) {
 				t.Fatalf("progress changed report or exit code: %v\nstdout=%s\nstderr=%s", err, out, stderr)
 			}
+			assertJSONContract(t, contract, out)
 			var events, other []string
 			for line := range strings.Lines(stderr) {
 				if payload, ok := strings.CutPrefix(line, "ENVSCOUT_PROGRESS "); ok {
+					assertJSONContract(t, progressContract, payload)
 					events = append(events, strings.TrimSuffix(payload, "\n"))
 				} else {
 					other = append(other, line)

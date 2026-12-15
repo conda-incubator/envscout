@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/conda-incubator/envscout/main/schemas/v1/common.schema.json",
+  "title": "EnvScout shared discovery definitions",
+  "$defs": {
+    "environment": {
+      "type": "object",
+      "required": ["name", "path", "kind", "revision"],
+      "properties": {
+        "name": {"type": "string"},
+        "path": {"type": "string"},
+        "kind": {"enum": ["conda", "venv"]},
+        "revision": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Conda history revision, or null if unknown or not applicable."
+        },
+        "created": {"type": "string", "format": "date-time"},
+        "modified": {"type": "string", "format": "date-time"},
+        "version": {"type": "string"},
+        "executable": {"type": "string"},
+        "sitePackages": {"type": "string"},
+        "base": {"type": "string", "description": "Interpreter path declared by the virtual environment, not verified."}
+      },
+      "if": {"properties": {"kind": {"const": "venv"}}},
+      "then": {"properties": {"revision": {"type": "null"}}}
+    },
+    "withoutLockfiles": {
+      "properties": {
+        "has_associated_lockfile": false,
+        "lockfile_path": false,
+        "lockfile_basis": false,
+        "lockfile_candidates": false
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["path", "error"],
+      "properties": {
+        "path": {"type": "string"},
+        "error": {"type": "string"},
+        "access_denied": {"type": "boolean"}
+      }
+    },
+    "localDiscovery": {
+      "$ref": "#/$defs/localDiscoveryShape",
+      "properties": {"mode": {"enum": ["roots", "known-locations"]}}
+    },
+    "localDiscoveryShape": {
+      "type": "object",
+      "required": ["mode", "roots", "hints", "environments", "issues"],
+      "properties": {
+        "mode": {"type": "string"},
+        "roots": {"type": "array", "items": {"type": "string"}},
+        "hints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source", "checked", "skipped"],
+            "properties": {
+              "source": {"type": "string"},
+              "checked": {"type": "integer", "minimum": 0},
+              "skipped": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "environments": {"type": "array", "items": {"$ref": "#/$defs/environment"}},
+        "issues": {"type": "array", "items": {"$ref": "#/$defs/issue"}}
+      }
+    }
+  }
+}
