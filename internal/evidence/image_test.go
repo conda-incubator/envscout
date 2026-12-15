@@ -23,11 +23,6 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 )
 
-func toJSON(val any) string {
-	encoded, _ := json.MarshalIndent(val, "", "  ")
-	return string(encoded)
-}
-
 func loadEvidenceImage(t *testing.T, layers ...[]testimage.Entry) *imageinput.Loaded {
 	t.Helper()
 	loaded, err := imageinput.Load(context.Background(), testimage.Archive(t, layers...), "linux/amd64")
@@ -82,7 +77,7 @@ func TestImageLayouts(t *testing.T) {
 			loaded := loadEvidenceImage(t, test.entries)
 			target := collectFixture(t, loaded, "prefixes", "tooling-prefix", "final-cache", "os-package-tools")
 			if len(target.Prefixes) != test.prefixes || len(target.Archives) != test.archives || len(target.Extracted) != test.extracted || len(target.Tools) != test.tools {
-				t.Fatalf("unexpected evidence:\n%s", toJSON(target))
+				t.Fatalf("unexpected evidence: %+v", target)
 			}
 			tooling := false
 			for _, prefix := range target.Prefixes {
@@ -148,7 +143,7 @@ func TestImageUnrequestedHistoryIsNotRead(t *testing.T) {
 	loaded.Image.FileCatalog = guard
 	target := collectFixture(t, loaded, "prefixes", "tooling-prefix", "runtime-config")
 	if guard.reads != 0 || target.Coverage["prefixes"] != Complete || len(target.Prefixes) != 1 || target.Prefixes[0].Revision != nil {
-		t.Fatalf("unrequested history reads=%d\ntarget:\n%s", guard.reads, toJSON(target))
+		t.Fatalf("unrequested history reads=%d target=%+v", guard.reads, target)
 	}
 	target = collectFixture(t, loaded, "prefixes", "history")
 	if guard.reads != 1 || target.Coverage["history"] != Partial || target.Coverage["prefixes"] != Complete {
@@ -199,7 +194,7 @@ func TestImageRuntimeConfiguration(t *testing.T) {
 	loaded.Image.Metadata.Config.Config.Entrypoint = []string{"/opt/conda/envs/app/bin/python"}
 	target := collectFixture(t, loaded, "runtime-config")
 	if target.RuntimePrefix != "/opt/conda/envs/app" || target.RuntimeUsesTooling || len(target.Prefixes) != 0 {
-		t.Fatalf("runtime:\n%s", toJSON(target))
+		t.Fatalf("runtime = %+v", target)
 	}
 	loaded.Image.Metadata.Config.Config.Entrypoint = []string{"conda", "run"}
 	loaded.Image.Metadata.Config.Config.Env = []string{"PATH=/opt/conda/bin"}
@@ -360,7 +355,7 @@ func TestImageRuntimePrefixFromValidatedPATH(t *testing.T) {
 	loaded.Image.Metadata.Config.Config.Env = []string{"PATH=/app/bin"}
 	target := collectFixture(t, loaded, "prefixes", "tooling-prefix", "runtime-config")
 	if target.RuntimePrefix != "/app" || target.RuntimeUsesTooling || target.Coverage["runtime-config"] != Complete {
-		t.Fatalf("PATH runtime hint:\n%s", toJSON(target))
+		t.Fatalf("PATH runtime hint=%+v", target)
 	}
 }
 
@@ -622,7 +617,7 @@ func TestImagePartialMetadataKeepsPositiveEvidence(t *testing.T) {
 	loaded := loadEvidenceImage(t, []testimage.Entry{packageMarker("opt/conda/conda-meta/conda.json", "conda"), {Name: "opt/conda/pkgs/pkg-1.0-0.conda", Data: "archive"}, {Name: "opt/conda/pkgs/broken/info/index.json", Data: strings.Repeat("x", imageMetadataLimit+1)}})
 	target := collectFixture(t, loaded, "final-cache", "tooling-prefix", "os-package-tools")
 	if len(target.Archives) != 1 || target.Coverage["final-cache"] != Partial || target.Coverage["tooling-prefix"] != Complete || target.Coverage["os-package-tools"] != Complete {
-		t.Fatalf("partial positive:\n%s", toJSON(target))
+		t.Fatalf("partial positive = %+v", target)
 	}
 }
 
@@ -702,7 +697,7 @@ func TestImageFinalRecordsParsedOnce(t *testing.T) {
 	// historical layer markers separately, so it is excluded from this final-view count.
 	target := collectFixture(t, loaded, "prefixes", "tooling-prefix", "final-cache", "runtime-config")
 	if len(target.Prefixes) != 2 || target.Coverage["prefixes"] != Complete {
-		t.Fatalf("prefixes:\n%s", toJSON(target))
+		t.Fatalf("prefixes = %+v", target)
 	}
 	for _, record := range []string{"/opt/conda/conda-meta/conda.json", "/opt/conda/envs/app/conda-meta/python.json"} {
 		if counter.opens[record] != 1 {
@@ -746,7 +741,7 @@ func TestImageCanonicalRecordsAndArchiveFilenames(t *testing.T) {
 	})
 	target := collectFixture(t, loaded, "prefixes", "conda-records", "final-cache")
 	if len(target.Archives) != 2 || len(target.Prefixes) != 1 {
-		t.Fatalf("canonical package archive classification:\n%s", toJSON(target))
+		t.Fatalf("canonical package archive classification=%+v", target)
 	}
 	prefix := target.Prefixes[0]
 	if prefix.RecordCoverage != Complete || len(prefix.Records) != 1 || prefix.Records[0].Path != "/app/conda-meta/python.json" || len(prefix.Records[0].Record.Files) != 1 || len(prefix.Records[0].Record.RequestedSpecs) != 1 {

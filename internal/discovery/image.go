@@ -86,10 +86,9 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-		metaPath := path.Join(prefixPath, "conda-meta")
-		var revision *int = nil
+		env := Environment{Name: path.Base(prefixPath), Path: prefixPath, Kind: KindConda}
 		if readHistory {
-			histPath := path.Join(metaPath, "history")
+			histPath := path.Join(prefixPath, "conda-meta", "history")
 			rev, herr := imageRevision(ctx, img, searcher, histPath)
 			if err := ctx.Err(); err != nil {
 				return report, err
@@ -97,24 +96,7 @@ func FindImage(ctx context.Context, img *image.Image, readHistory bool) (report 
 			if herr != nil && !errors.Is(herr, fs.ErrNotExist) {
 				report.Issues = append(report.Issues, Issue{Path: histPath, Error: herr.Error()})
 			}
-			revision = rev
-		}
-		// Image-based envs are a bit different from fs-based ones,
-		// particularly in the use of path.* instead of filepath.*.
-		// Because of that, we create the Environment value here
-		// directly rather than going through an EnvMarker
-		// like we do elsewhere.
-		// XXX Accommodate image-based envs with EnvMarker.
-		env := Environment{
-			Path:     prefixPath,
-			Kind:     KindConda,
-			Name:     path.Base(prefixPath),
-			Revision: revision,
-			Prefix:   prefixPath,
-			// We leave env.Executable blank to avoid any confusion
-			// and to avoid getting path/filepath involved.
-			// For now, we don't bother trying to figure out
-			// env.Version or env.Base.
+			env.Revision = rev
 		}
 		report.Environments = append(report.Environments, env)
 	}

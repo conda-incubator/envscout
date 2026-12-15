@@ -28,7 +28,7 @@ flowchart TB
         Rules["Lint policy and rules"]
         Images["OCI source adapter"]
         CLI -->|directory find| Discovery
-        CLI -->|scan or OCI find| Inventory
+        CLI -->|scan, OCI find, or local report metadata| Inventory
         CLI -->|collect| Evidence
         CLI -->|policy and evaluate| Rules
         Inventory -->|discover environments| Discovery
@@ -48,7 +48,7 @@ Boxes show Go packages or groups in one process with linked libraries, not servi
 | Entry point / CLI | [`cmd/envscout`](../cmd/envscout), [`internal/cli`](../internal/cli) | Signals, flags, timeout, orchestration, rendering and exit codes; Cobra. Text/OSC progress stays here, separate from reports. |
 | Discovery | [`internal/discovery`](../internal/discovery) | Bounded known-location hints or explicit-root traversal; conda/venv markers, exclusions and scope issues. fastwalk for host traversal. |
 | OCI adapter | [`internal/imageinput`](../internal/imageinput) | Load one archive/platform, expose identity, final filesystem and layers, and own staging cleanup; stereoscope. |
-| Inventory | [`internal/inventory`](../internal/inventory) | Offline Syft cataloging and CycloneDX output; pure canonical conda document parsing shared by evidence, with resolver-based record access retained for images. |
+| Inventory | [`internal/inventory`](../internal/inventory) | Offline Syft cataloging, CycloneDX output, and optional host interpreter metadata for reports; pure canonical conda document parsing shared by evidence, with resolver-based record access retained for images. |
 | Evidence | [`internal/evidence`](../internal/evidence) | Collect requested records, ownership, Python metadata, caches, project/lock facts or layer artifacts; return snapshots with coverage and issues. |
 | Lint | [`internal/lint`](../internal/lint) | Normalize profiles/config, derive requirements, evaluate without filesystem I/O, apply suppressions and report findings/outcomes. |
 
@@ -83,6 +83,8 @@ The flowchart omits detailed failure and cancellation branches. Arrows show poss
 - `find`: no roots means bounded hints; roots mean recursive discovery. Markers identify candidates, not working interpreters or valid package records.
 - `scan`: one SBOM per discovered directory environment, or one whole-image SBOM for an OCI archive's final filesystem. Cataloging is offline.
 - `lint`: no prerequisite SBOM. Host collection discovers targets, validates canonical records, prepares coverage, optionally associates projects, then inspects evidence. Images can also yield historical-layer evidence of retained content.
+
+After marker discovery, local `find` and `scan` use [inventory enrichment](../internal/inventory/python_metadata.go) to populate optional Python metadata in their JSON reports. This is separate from lint evidence and SBOM cataloging. Enrichment uses prefix-confined, bounded reads of `pyvenv.cfg` or canonical Conda records, and filesystem metadata for launcher and package paths. It never starts a process or reads an external base interpreter. Missing or invalid optional metadata does not change candidate admission or scan status. OCI reports do not run this pass.
 
 [`ParseCondaRecord`](../internal/inventory/records.go) parses original document bytes and preserves ownership omission versus an explicitly empty list. Readers own file admission, bounds and source attribution: host records use confined reads directly, final image records retain the Syft resolver path, and historical installed records retain their layer-reference reads and limits. Historical cache index markers still use their separate index parser. The host Python metadata resolver remains separate.
 
