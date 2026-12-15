@@ -67,6 +67,9 @@ func Find(ctx context.Context, roots []string, readHistory bool) (Report, error)
 		}
 		included = append(included, root)
 	}
+	if scope := reportScopeFrom(ctx); scope != nil {
+		scope.requested = report.Roots
+	}
 	col := newCollector(&report)
 	col.progress = progressFrom(ctx)
 	for _, root := range included {
@@ -95,6 +98,9 @@ func walkRoot(ctx context.Context, root string, roots []string, col *collector, 
 		return err
 	}
 	device, hasDevice := newRootDevice(root, rootInfo)
+	if scope := reportScopeFrom(ctx); scope != nil && hasDevice {
+		scope.roots[root] = reportRoot{info: rootInfo, device: device}
+	}
 
 	// Zero NumWorkers selects fastwalk.DefaultNumWorkers, which is tuned for the library's
 	// I/O pattern; overriding it with a generic CPU count would not preserve that tuning.

@@ -51,6 +51,18 @@ Local `find` and `scan` recognize conda prefixes and virtualenvs with a `pyvenv.
 
 Local `find` and `scan` JSON reports can include optional Python metadata. `path` is the environment root. `version` comes from `pyvenv.cfg` or a validated installed conda `python` record. `executable` and `sitePackages` identify observed entries at standard locations inside that root; neither proves what Python loads. An executable link out of the prefix is not followed. If a venv has no version, a single unambiguous `sitePackages` directory can still be reported without inferring the version. `base` is an absolute interpreter path explicitly declared in `pyvenv.cfg`, not a verified path or the conda base environment. Unknown fields are omitted, while `revision` remains `null` when unknown. This metadata does not appear in OCI reports, text output, or SBOM files. Envscout does not launch an interpreter to collect it.
 
+Use `envscout find --format=json --lockfiles /path/to/project` to add lockfile associations to local JSON. These fields describe a project link or conventional layout, not how the environment was installed, whether the lockfile is current, or whether installed packages match it.
+
+| `has_associated_lockfile` | Meaning |
+| --- | --- |
+| `true` | One qualifying lockfile. `lockfile_path` is absolute and `lockfile_basis` is `declared` (a project link from the prefix) or `layout` (a conventional location). |
+| `false` | A supported project was identified and all applicable lockfile names were checked and absent. |
+| `null` | Unsupported, incomplete, or ambiguous. If multiple lockfiles qualify, `lockfile_candidates` lists their `{path, basis}` entries in path order. |
+
+The supported layouts are Pixi's `conda-meta/pixi` link to the manifest beside `pixi.lock`; conda-workspaces' default `.conda/envs/<name>` layout with a native workspace manifest and `conda.lock`; project-local `.venv` beside `pyproject.toml` for `uv.lock` and `poetry.lock`; and Pipenv's local `.venv` or `.project` backlink to a project with `Pipfile` and `Pipfile.lock`. Custom environment layouts, Poetry's central cache names, and standalone `conda-lock.yml` installs do not establish a link by themselves. Only nonempty, regular, non-symlink lockfiles qualify; Envscout does not read their contents.
+
+With explicit roots, the project must be inside an admitted root and outside exclusions. A prefix-only root cannot inspect a parent project. Without roots, fixed layouts can be checked for discovered prefixes, but declared project links must stay within the working directory. The check is bounded and does not start a second directory walk. Text, `scan`, `lint`, and OCI reports are unchanged.
+
 Explicit-root searches do not follow symlinks or cross filesystem-device boundaries. They skip `.git`, `node_modules`, `__pycache__`, `site-packages`, and conda package caches unless those paths are supplied as roots. Scans run offline and retain successful SBOMs when other environments cannot be inspected.
 
 On macOS, recursive discovery also skips the current user's `~/Library/CloudStorage` (File Provider services such as Google Drive, OneDrive and Dropbox) and `~/Library/Mobile Documents` (iCloud). Listing cloud directories can fetch remote metadata and block traversal, even without reading file contents. Supply a cloud directory or a folder inside it as an explicit root to opt in. This is location-based pruning, not detection of every cloud-backed folder; custom provider locations and cloud-synced Desktop/Documents folders may still need `--exclude`.

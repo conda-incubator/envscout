@@ -3,6 +3,7 @@ module github.com/conda-incubator/envscout
 go 1.27.3
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/anchore/stereoscope v0.4.2
 	github.com/anchore/syft v1.57.2
 	github.com/aquasecurity/go-pep440-version v0.0.1
@@ -33,7 +34,6 @@ require (
 	cyphar.com/go-pathrs v0.2.7 // indirect
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/CycloneDX/cyclonedx-go v0.12.0 // indirect
 	github.com/DataDog/zstd v1.5.7 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 // indirect

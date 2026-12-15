@@ -57,6 +57,9 @@ func TestImageFindAndScan(t *testing.T) {
 	if report.Image.ManifestDigest == "" || report.Image.Input != archive {
 		t.Fatalf("missing immutable image identity: %+v", report.Image)
 	}
+	if bytes.Contains(output.Bytes(), []byte(`"has_associated_lockfile"`)) {
+		t.Fatalf("local lockfile fields leaked into OCI find: %s", output.String())
+	}
 	if _, err := os.Stat("sboms"); !os.IsNotExist(err) {
 		t.Fatal("find unexpectedly wrote SBOMs")
 	}
@@ -94,6 +97,9 @@ func TestImageFindAndScan(t *testing.T) {
 	cmd.SetArgs([]string{"scan", "--format", "json", "--source", "oci-archive", "--platform", "linux/amd64", archive})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("repeated image scan with pre-existing SBOM must exit 0: %v: %s", err, output.String())
+	}
+	if bytes.Contains(output.Bytes(), []byte(`"has_associated_lockfile"`)) {
+		t.Fatalf("local lockfile fields leaked into OCI scan: %s", output.String())
 	}
 	var repeat struct {
 		Result *struct {

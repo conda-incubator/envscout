@@ -236,7 +236,14 @@ func readPythonMetadata(ctx context.Context, root *os.Root, name string, limit i
 		return nil, false
 	}
 	info, err := root.Lstat(name)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > limit {
+	if err != nil {
+		return nil, false
+	}
+	return readBoundedMetadata(ctx, root, name, info, limit)
+}
+
+func readBoundedMetadata(ctx context.Context, root *os.Root, name string, info os.FileInfo, limit int64) ([]byte, bool) {
+	if ctx.Err() != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > limit {
 		return nil, false
 	}
 	f, err := openPythonMetadata(root, name)

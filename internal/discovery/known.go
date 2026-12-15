@@ -423,6 +423,12 @@ func findKnown(ctx context.Context, inputs knownInputs) (Report, error) {
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
+	if scope := reportScopeFrom(ctx); scope != nil {
+		scope.known = true
+		if inputs.cwdErr == nil {
+			scope.cwd = inputs.cwd
+		}
+	}
 	col := newCollector(&report)
 	col.progress = progressFrom(ctx)
 	if inputs.homeErr != nil {
