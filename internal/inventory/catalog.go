@@ -19,9 +19,8 @@ import (
 
 // catalog runs offline Syft cataloging over src and returns the SBOM. It never closes src:
 // callers that own the source must close it, and callers that borrow it (such as an image
-// owned by the caller) must not. The conda-meta cataloger is added explicitly because Syft
-// v1.54 tags it for directories only. Remote lookups and host caches are disabled.
-// The conda-meta cataloger is included only when withConda is set.
+// owned by the caller) must not. The validating Conda cataloger is added explicitly for
+// Conda prefixes and images. Remote lookups and host caches are disabled.
 // Virtualenvs pass false so conda-meta records inside them are never counted as packages.
 func catalog(ctx context.Context, src source.Source, withConda bool) (*sbom.SBOM, error) {
 	if err := ctx.Err(); err != nil {
@@ -49,6 +48,11 @@ func catalog(ctx context.Context, src source.Source, withConda bool) (*sbom.SBOM
 type validatedCondaCataloger struct {
 	pkg.Cataloger
 	invalid []pkg.Package
+}
+
+func (c *validatedCondaCataloger) Name() string {
+	// Syft checks for duplicate names before excluding the built-in cataloger.
+	return "envscout-conda-meta-cataloger"
 }
 
 func (c *validatedCondaCataloger) Catalog(ctx context.Context, resolver file.Resolver) ([]pkg.Package, []artifact.Relationship, error) {
